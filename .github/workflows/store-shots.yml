@@ -10,13 +10,19 @@ name: App Store screenshots (iOS Simulator)
 # iphone-*.png at the 6.9" size, ipad-*.png at the 13" size.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Mac image (xcode-27 normally; macos-26 = Xcode 26 when no xcode-27 Mac turns up, fine for the App Store until April 2027)"
+        type: choice
+        options: [xcode-27, macos-26, macos-15]
+        default: xcode-27
 
 permissions:
   contents: read
 
 jobs:
   shots:
-    runs-on: xcode-27   # same image as ios-testflight.yml
+    runs-on: ${{ inputs.runner || 'xcode-27' }}   # same image as ios-testflight.yml
     timeout-minutes: 45
     defaults:
       run:
@@ -30,7 +36,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 27 or later
+      - name: Select the newest Xcode
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -n1)
           sudo xcode-select -s "$xcode"
