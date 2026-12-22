@@ -29,10 +29,10 @@
 | 4 | **Anel** | App Store Connect › Apps › + New App: iOS, name **Facet Studio**, English (U.S.), bundle ID com.anelcelik.FacetStudio, SKU `FACETSTUDIO` (the API can't create apps) | ✅ app id 6850581359 |
 | 5 | Claude | Price (free), countries (all but China, like the other apps), subscription group + product + prices, listing from `ios/store/listing.md`, age rating, review notes | ✅ listing re-sent 2026-12-22 (bowls, containers, boxes) |
 | 6 | Anel | Website: hand `website/` to the server's assistant (README there), like Una Piano | ✅ live 2026-12-22 (server folder /root/anelhomepage/facet-studio/, files copied from the repo; Cloudflare adds its email protection) |
-| 7 | Claude | `gh workflow run store-shots.yml` → iPhone 6.9" + iPad 13" screenshots; `upload_shots.py`; `review_shot.py` with the `unlimited` iPhone shot (the subscription stays MISSING_METADATA without it) | review shot ✅ 2026-12-22 (subscription READY_TO_SUBMIT); 20 store shots ✅ uploaded 2026-12-22 (run 51073214799, 23df4c9) |
-| 8 | Claude | `gh workflow run ios-testflight.yml` → TestFlight, then `testflight_team.py` (What to Test + attaches the build to 1.0.0) | ✅ build 9 (bowls/containers/boxes + iPad preview fix, 23df4c9) attached to 1.0.0 2026-12-22 |
+| 7 | Claude | `gh workflow run store-shots.yml` → iPhone 6.9" + iPad 13" screenshots; `upload_shots.py`; `review_shot.py` with the `unlimited` iPhone shot (the subscription stays MISSING_METADATA without it) | review shot ✅ 2026-12-22 (subscription READY_TO_SUBMIT); 20 store shots ✅ uploaded 2026-12-22 (run 51073214799, 23df4c9); container shots replaced with the screw-lid scene (run 51088103393, c28153f; `upload_shots.py DIR --replace NAME…`) |
+| 8 | Claude | `gh workflow run ios-testflight.yml` → TestFlight, then `testflight_team.py` (What to Test + attaches the build to 1.0.0) | ✅ build 10 (c28153f: + screw lid for containers) attached to 1.0.0 2026-12-22 |
 | 9 | Anel | TestFlight on the iPhone/iPad: try a free download, the paywall, a sandbox purchase | builds 1 + 3 tried |
-| 10 | Anel | App Privacy (Data Not Collected) in the web UI; attach the first subscription to version 1.0.0 (web UI only, Apple's rule) | – |
+| 10 | Anel | App Privacy (Data Not Collected) in the web UI; attach the first subscription to version 1.0.0 (web UI only, Apple's rule), then **Add for Review** on the version page: only that makes the draft review submission (ticking the subscription alone doesn't) | privacy + tick ✅ 2026-12-22; Add for Review pending |
 | 11 | Claude | `status.py` (read-only check), then `submit.py` | OK given 2026-12-22 ("when you done you can push to the app store for approval") |
 
 Scripts (outside this public repo, because of the review contact):
