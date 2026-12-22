@@ -28,7 +28,7 @@
 | 3 | Claude | Register bundle ID com.anelcelik.FacetStudio through the API | ✅ 33Q789JWQQ |
 | 4 | **Anel** | App Store Connect › Apps › + New App: iOS, name **Facet Studio**, English (U.S.), bundle ID com.anelcelik.FacetStudio, SKU `FACETSTUDIO` (the API can't create apps) | ✅ app id 6850581359 |
 | 5 | Claude | Price (free), countries (all but China, like the other apps), subscription group + product + prices, listing from `ios/store/listing.md`, age rating, review notes | ✅ listing re-sent 2026-12-22 (bowls, containers, boxes) |
-| 6 | Anel | Website: hand `website/` to the server's assistant (README there), like Una Piano | ❌ all three pages 404 on 2026-12-22 |
+| 6 | Anel | Website: hand `website/` to the server's assistant (README there), like Una Piano | ✅ live 2026-12-22 (server folder /root/anelhomepage/facet-studio/, files copied from the repo; Cloudflare adds its email protection) |
 | 7 | Claude | `gh workflow run store-shots.yml` → iPhone 6.9" + iPad 13" screenshots; `upload_shots.py`; `review_shot.py` with the `unlimited` iPhone shot (the subscription stays MISSING_METADATA without it) | – |
 | 8 | Claude | `gh workflow run ios-testflight.yml` → TestFlight, then `testflight_team.py` (What to Test + attaches the build to 1.0.0) | builds 1, 3; bowls/containers/boxes build running 2026-12-22 |
 | 9 | Anel | TestFlight on the iPhone/iPad: try a free download, the paywall, a sandbox purchase | builds 1 + 3 tried |
