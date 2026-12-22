@@ -110,3 +110,85 @@ final class StyleTests: XCTestCase {
     XCTAssertNil(lines.first { $0.id == "foot" }!.note)
   }
 }
+
+/// Ribs, waves, crystal and the M10 pendant hole.
+final class SurfaceTests: XCTestCase {
+  func testOffMeansThePlainShade() {
+    let plain = LampShade.standard.build()
+    let off = LampShade(ribs: 0, waves: 0, crystal: 0, seed: 99).build()
+    XCTAssertEqual(off.triangles, plain.triangles)
+    XCTAssertEqual(LampShade(crystal: 0, seed: 99).geometryKey, LampShade.standard.geometryKey)
+  }
+
+  func testRibsAddACornerPerFacetAndStayInsideTheSize() {
+    let plain = LampShade(poly: 3).build()
+    let ribbed = LampShade(poly: 3, ribs: 20).build()
+    XCTAssertGreaterThan(ribbed.triangleCount, plain.triangleCount)
+    XCTAssertEqual(ribbed.width, plain.width, accuracy: 1e-9)  // the rib tips are the old corners
+    XCTAssertLessThan(ribbed.volume, plain.volume)
+    XCTAssertLessThan(ribbed.innerProfile[2].r, plain.innerProfile[2].r)
+    XCTAssertEqual(ribbed.innerProfile[0].r, plain.innerProfile[0].r, accuracy: 1e-9)  // plate ring untouched
+  }
+
+  func testWavesFoldEveryOtherRow() {
+    let plain = LampShade(shape: .drum, poly: 4).build()
+    let waved = LampShade(shape: .drum, poly: 4, waves: 15).build()
+    XCTAssertEqual(waved.triangleCount, plain.triangleCount)
+    XCTAssertLessThan(waved.innerProfile[1].r, plain.innerProfile[1].r - 10)
+    XCTAssertEqual(waved.innerProfile[2].r, plain.innerProfile[2].r, accuracy: 3)
+  }
+
+  /// The inner shell must still go up ring by ring and stay off the axis, or the wall folds
+  /// through itself.
+  func testInnerWallStaysOrdered() {
+    for d in MeshTests.surfaceDesigns {
+      let m = d.build()
+      for k in 1..<m.innerProfile.count {
+        XCTAssertGreaterThan(m.innerProfile[k].z, m.innerProfile[k - 1].z, d.fileBase)
+      }
+      XCTAssertGreaterThan(m.innerProfile.map(\.r).min()!, 5, d.fileBase)
+    }
+  }
+
+  func testCrystalRepeatsForTheSameNumber() {
+    let a = LampShade(crystal: 60, seed: 5).build()
+    XCTAssertEqual(a.triangles, LampShade(crystal: 60, seed: 5).build().triangles)
+    XCTAssertNotEqual(a.triangles, LampShade(crystal: 60, seed: 6).build().triangles)
+    XCTAssertNotEqual(LampShade(crystal: 60, seed: 5).geometryKey, LampShade(crystal: 60, seed: 6).geometryKey)
+    // Corners only move in, so it never gets wider than its size.
+    XCTAssertLessThanOrEqual(a.width, LampShade.standard.build().width + 1e-9)
+  }
+
+  func testSurfaceExtentsMatchTheModel() {
+    for d in MeshTests.surfaceDesigns {
+      let m = d.build()
+      let e = shadeExtents(shape: d.shape, diameter: Double(d.diameter), poly: d.poly, wall: d.steppedWall, style: d.style)
+      XCTAssertEqual(e.width, m.width, accuracy: 1e-9, d.fileBase)
+      XCTAssertEqual(e.height, m.height, accuracy: 1e-9, d.fileBase)
+    }
+  }
+
+  func testNames() {
+    XCTAssertEqual(LampShade(ribs: 10, waves: 5, crystal: 40, seed: 7).fileBase,
+                   "lampshade-globe_E27_D170_poly3_w1.8_ribs10_waves5_crystal40-7")
+    XCTAssertEqual(LampShade(socket: .m10).fileBase, "lampshade-globe_M10_D170_poly3_w1.8")
+  }
+
+  func testM10HoleHangsTheSocketInside() {
+    let d = LampShade(socket: .m10)
+    XCTAssertEqual(d.socketSpec.hole, 10.5)
+    XCTAssertEqual(d.placedBulb.top, BulbKind.a60.spec.top + 48)
+    let r = LampShadeReport(design: d, bed: .standard)
+    XCTAssertEqual(r.lines(costText: nil).first { $0.id == "hole" }?.value, "Ø 10.5 mm (M10)")
+    XCTAssertEqual(LampShade(diameter: 60, socket: .m10).clamped(to: .standard).diameter, 60)
+  }
+
+  func testOldSavedDesignHasNoSurface() throws {
+    let json = #"{"shape":"globe","diameter":170,"poly":3,"wall":1.8,"socket":"e27","customHole":41,"bulb":"a60","color":"natural","twist":20}"#
+    let d = try JSONDecoder().decode(LampShade.self, from: Data(json.utf8))
+    XCTAssertEqual(d.ribs, 0)
+    XCTAssertEqual(d.waves, 0)
+    XCTAssertEqual(d.crystal, 0)
+    XCTAssertEqual(d.twist, 20)
+  }
+}

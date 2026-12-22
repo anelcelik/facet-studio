@@ -59,6 +59,10 @@ enum LampParts {
     mat.transparencyMode = .dualLayer
 
     let plate = LampSpec.plate
+    if socket.top > 30 {
+      // M10 hole: the whole socket hangs inside the shade.
+      node.addChildNode(rod(radius: 20, from: plate, to: plate + socket.top, color: 0xEDEAE3))
+    }
     let r = b.diameter / 2, rz = r * b.stretch, cz = plate + b.top - rz
     let sphere = SCNSphere(radius: CGFloat(r))
     sphere.segmentCount = 36

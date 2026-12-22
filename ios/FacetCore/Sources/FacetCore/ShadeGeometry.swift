@@ -38,7 +38,7 @@ public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Dou
   let level = Level.of(poly)
   let S = level.sides, N = level.rows
   let plate = LampSpec.plate
-  let (prof, inner) = outlines(shape: shape, diameter: diameter, rows: N, wall: wall, stretch: style.stretch)
+  let (prof, inner) = outlines(shape: shape, diameter: diameter, rows: N, wall: wall, style: style)
   var tris: [Vec3] = []
   tris.reserveCapacity((4 * S * N + 2 * S + 2 * (S + LampSpec.holeSegments) + 2 * LampSpec.holeSegments) * 3)
 
@@ -51,12 +51,15 @@ public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Dou
   func outward(_ p: Vec3) -> Vec3 { Vec3(p.x, p.y, 0) }
   func inward(_ p: Vec3) -> Vec3 { Vec3(-p.x, -p.y, 0) }
 
-  let O = prof.enumerated().map { ringPoints($0.element.r, $0.element.z, row: $0.offset, rows: N, sides: S, style: style) }
-  let I = inner.enumerated().map { ringPoints($0.element.r, $0.element.z, row: $0.offset, rows: N, sides: S, style: style) }
+  // Outer and inner ring i share their corners' angles and inward offsets, so the wall keeps
+  // its thickness through ribs and crystal.
+  let O = (0...N).map { ringPoints(prof[$0].r, prof[$0].z, outer: prof[$0].r, row: $0, rows: N, sides: S, style: style) }
+  let I = (0...N).map { ringPoints(inner[$0].r, inner[$0].z, outer: prof[$0].r, row: $0, rows: N, sides: S, style: style) }
+  let n = O[0].count  // corners per ring: S, or 2S with ribs
 
   func strip(_ A: [Vec3], _ B: [Vec3], _ parity: Int, outer: Bool) {
-    for j in 0..<S {
-      let a0 = A[j], a1 = A[(j + 1) % S], b0 = B[j], b1 = B[(j + 1) % S]
+    for j in 0..<n {
+      let a0 = A[j], a1 = A[(j + 1) % n], b0 = B[j], b1 = B[(j + 1) % n]
       let ref = outer ? outward : inward
       if parity == 0 {
         add(a0, a1, b0, ref(centroid(a0, a1, b0)))
@@ -72,8 +75,8 @@ public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Dou
     strip(I[i], I[i + 1], i % 2, outer: false)
   }
   let up = Vec3(0, 0, 1), down = Vec3(0, 0, -1)
-  for j in 0..<S {
-    let o0 = O[N][j], o1 = O[N][(j + 1) % S], i0 = I[N][j], i1 = I[N][(j + 1) % S]
+  for j in 0..<n {
+    let o0 = O[N][j], o1 = O[N][(j + 1) % n], i0 = I[N][j], i1 = I[N][(j + 1) % n]
     add(o0, o1, i1, up)
     add(o0, i1, i0, up)
   }
@@ -97,8 +100,27 @@ public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Dou
       else { add(A[i % na], B[(j + 1) % nb], B[j % nb], ref); j += 1 }
     }
   }
-  zipLoops(O[0], c0, down)
-  zipLoops(I[0], cT, up)
+  // Both loops start at angle 0 and are evenly spaced. With ribs the bottom ring has extra
+  // corners on its flats; next to a small hole the shorter-diagonal rule can then run round
+  // the hole and fold the plate, so ribbed rings are joined in order of angle instead.
+  func zipByAngle(_ A: [Vec3], _ B: [Vec3], _ ref: Vec3) {
+    let na = A.count, nb = B.count
+    var i = 0, j = 0
+    while i < na || j < nb {
+      if i < na && (j >= nb || (i + 1) * nb <= (j + 1) * na) {
+        add(A[i], A[(i + 1) % na], B[j % nb], ref); i += 1
+      } else {
+        add(A[i % na], B[(j + 1) % nb], B[j], ref); j += 1
+      }
+    }
+  }
+  if n == S {
+    zipLoops(O[0], c0, down)
+    zipLoops(I[0], cT, up)
+  } else {
+    zipByAngle(O[0], c0, down)
+    zipByAngle(I[0], cT, up)
+  }
   for m in 0..<segs {
     let a = c0[m], b = c0[(m + 1) % segs], c = cT[(m + 1) % segs], d = cT[m]
     add(a, b, c, inward(centroid(a, b, c)))
@@ -123,24 +145,55 @@ public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Dou
     let l = (n.x * n.x + n.y * n.y + n.z * n.z).squareRoot()
     if l > 0 && n.z < 0 { over = max(over, asin(min(1, -n.z / l)) * 180 / Double.pi) }
   }
-  let cosS = cos(Double.pi / Double(S))
+  // For a plain ring the inner radius is the flats, r·cos(π/S), as on the web page.
   return ShadeModel(
     triangles: tris, sides: S, rows: N, volume: vol, overhang: over,
     width: maxX - minX, depth: maxY - minY, height: maxZ,
-    topOpening: 2 * inner[N].r * cosS,
-    innerProfile: inner.map { (r: $0.r * cosS, z: $0.z) }
+    topOpening: 2 * inRadius(I[N]),
+    innerProfile: (0...N).map { (r: inRadius(I[$0]), z: inner[$0].z) }
   )
 }
 
-/// The corners of one ring. Diamonds: every other row is turned by half a facet. Twist turns
-/// row i by i/N of the twist (the bottom ring stays put, so the plate is the same).
-func ringPoints(_ r: Double, _ z: Double, row i: Int, rows N: Int, sides S: Int, style: ShadeStyle) -> [Vec3] {
+/// The corners of one ring at radius `r` (`outer`: the outer ring's radius, which sets the
+/// size of ribs and crystal for both shells).
+/// - Diamonds: every other row is turned by half a facet. Twist turns row i by i/N of it.
+/// - Ribs: a corner in the middle of each facet, pushed in.
+/// - Crystal: corners moved in and sideways at random (the same for both shells).
+/// The bottom ring is never ribbed or roughened, so the plate and its hole stay as they are.
+func ringPoints(_ r: Double, _ z: Double, outer ro: Double, row i: Int, rows N: Int, sides S: Int,
+                style: ShadeStyle) -> [Vec3] {
+  let ribbed = style.ribs > 0
+  let n = ribbed ? 2 * S : S
   let half = style.pattern == .diamonds ? Double(i % 2) * Double.pi / Double(S) : 0
   let turn = style.twist * Double.pi / 180 * Double(i) / Double(N)
-  return (0..<S).map { j in
-    let p = 2 * Double.pi * Double(j) / Double(S) + half + turn
-    return Vec3(r * cos(p), r * sin(p), z)
+  let flat = cos(Double.pi / Double(S))
+  let rough = style.crystal > 0 && i > 0
+  var rng = SplitMix(state: style.seed &+ UInt64(i) &* 0xD1B5_4A32_D192_ED03)
+  return (0..<n).map { j in
+    var p = 2 * Double.pi * Double(j) / Double(n) + half + turn
+    var rr = r
+    if ribbed && j % 2 == 1 {
+      rr = r * flat - (i == 0 ? 0 : style.ribs * ro)
+    }
+    if rough {
+      p += (rng.unit() - 0.5) * style.crystal * 0.6 * Double.pi / Double(n)
+      rr -= rng.unit() * style.crystal * 0.14 * ro
+    }
+    return Vec3(rr * cos(p), rr * sin(p), z)
   }
+}
+
+/// Distance from the axis to the nearest point of a ring's outline (the flats of a plain ring).
+func inRadius(_ ring: [Vec3]) -> Double {
+  var best = Double.infinity
+  for k in ring.indices {
+    let a = SIMD2(ring[k].x, ring[k].y), b = SIMD2(ring[(k + 1) % ring.count].x, ring[(k + 1) % ring.count].y)
+    let e = b - a
+    let t = max(0, min(1, -(a.x * e.x + a.y * e.y) / max(1e-12, e.x * e.x + e.y * e.y)))
+    let q = a + e * t
+    best = min(best, (q.x * q.x + q.y * q.y).squareRoot())
+  }
+  return best
 }
 
 /// Width, depth and height of a shade without building the mesh (the ring corners are its
@@ -148,10 +201,10 @@ func ringPoints(_ r: Double, _ z: Double, row i: Int, rows N: Int, sides S: Int,
 public func shadeExtents(shape: ShadeShape, diameter: Double, poly: Int, wall: Double, style: ShadeStyle = .plain)
   -> (width: Double, depth: Double, height: Double) {
   let level = Level.of(poly)
-  let (outer, inner) = outlines(shape: shape, diameter: diameter, rows: level.rows, wall: wall, stretch: style.stretch)
+  let (outer, inner) = outlines(shape: shape, diameter: diameter, rows: level.rows, wall: wall, style: style)
   var minX = Double.infinity, maxX = -Double.infinity, minY = Double.infinity, maxY = -Double.infinity, maxZ = 0.0
   for (i, p) in Array(outer.enumerated()) + Array(inner.enumerated()) {
-    for v in ringPoints(p.r, p.z, row: i, rows: level.rows, sides: level.sides, style: style) {
+    for v in ringPoints(p.r, p.z, outer: outer[i].r, row: i, rows: level.rows, sides: level.sides, style: style) {
       minX = min(minX, v.x); maxX = max(maxX, v.x)
       minY = min(minY, v.y); maxY = max(maxY, v.y)
       maxZ = max(maxZ, v.z)
@@ -161,12 +214,16 @@ public func shadeExtents(shape: ShadeShape, diameter: Double, poly: Int, wall: D
 }
 
 /// Outer outline (radius, height) of each ring, and the inner one: the wall offset inwards
-/// by `wall`, mitred at the corners, starting on top of the plate. `stretch` scales the height.
-func outlines(shape: ShadeShape, diameter: Double, rows N: Int, wall: Double, stretch: Double = 1)
+/// by `wall`, mitred at the corners, starting on top of the plate. The style's stretch scales
+/// the height and its waves pull every other ring in (the inner wall follows the folds).
+func outlines(shape: ShadeShape, diameter: Double, rows N: Int, wall: Double, style: ShadeStyle = .plain)
   -> (outer: [(r: Double, z: Double)], inner: [(r: Double, z: Double)]) {
   let R = diameter / 2
   let plate = LampSpec.plate
-  let prof = shape.rings(N).map { (r: $0.r * R, z: $0.z * R * stretch) }
+  var prof = shape.rings(N).map { (r: $0.r * R, z: $0.z * R * style.stretch) }
+  if style.waves > 0 {
+    for i in stride(from: 1, through: N, by: 2) { prof[i].r *= 1 - style.waves }
+  }
   func ang(_ i: Int) -> Double { atan2(prof[i + 1].r - prof[i].r, prof[i + 1].z - prof[i].z) }
   var inner: [(r: Double, z: Double)] = []
   for (i, p) in prof.enumerated() {
@@ -186,9 +243,9 @@ func outlines(shape: ShadeShape, diameter: Double, rows N: Int, wall: Double, st
 
 /// Widest socket hole the bottom plate can take: the plate keeps at least `LampSpec.plateRing` mm
 /// between the hole and the inner wall's flats. Rounded down to 0.5 mm.
-public func maxHole(shape: ShadeShape, diameter: Double, poly: Int, wall: Double, stretch: Double = 1) -> Double {
+public func maxHole(shape: ShadeShape, diameter: Double, poly: Int, wall: Double, style: ShadeStyle = .plain) -> Double {
   let level = Level.of(poly)
-  let inner = outlines(shape: shape, diameter: diameter, rows: level.rows, wall: wall, stretch: stretch).inner
+  let inner = outlines(shape: shape, diameter: diameter, rows: level.rows, wall: wall, style: style).inner
   let flats = inner[0].r * cos(Double.pi / Double(level.sides))
   return ((flats - LampSpec.plateRing) * 2 * 2).rounded(.down) / 2
 }

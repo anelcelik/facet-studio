@@ -95,6 +95,38 @@ struct LampShadeSections: View {
     }
 
     Section {
+      SliderRow(title: "Ribs", value: r.ribsText, number: Double(d.steppedRibs),
+                range: Double(ShadeStyle.ribsRange.lowerBound)...Double(ShadeStyle.ribsRange.upperBound),
+                step: Double(ShadeStyle.ribsStep)) { v in
+        app.updateLamp { $0.ribs = Int(v.rounded()) }
+      }
+      SliderRow(title: "Waves", value: r.wavesText, number: Double(d.steppedWaves),
+                range: Double(ShadeStyle.wavesRange.lowerBound)...Double(ShadeStyle.wavesRange.upperBound),
+                step: Double(ShadeStyle.wavesStep)) { v in
+        app.updateLamp { $0.waves = Int(v.rounded()) }
+      }
+      HStack(alignment: .bottom, spacing: 4) {
+        SliderRow(title: "Crystal", value: r.crystalText, number: Double(d.steppedCrystal),
+                  range: Double(ShadeStyle.crystalRange.lowerBound)...Double(ShadeStyle.crystalRange.upperBound),
+                  step: Double(ShadeStyle.crystalStep)) { v in
+          app.updateLamp { $0.crystal = Int(v.rounded()) }
+        }
+        Button { app.updateLamp { $0.seed = Int.random(in: 1...999_999) } } label: {
+          Image(systemName: "dice")
+            .font(.title3)
+            .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.borderless)
+        .disabled(d.steppedCrystal == 0)
+        .accessibilityLabel("New crystal pattern")
+      }
+    } header: {
+      Text("Surface")
+    } footer: {
+      Text("Ribs puts a pointed rib at every corner. Waves folds every other row in, like an accordion. Crystal dents the facets at random: the dice gives a new pattern. All three can make steeper faces, so check the overhang under Details.")
+    }
+
+    Section {
       Picker("Socket", selection: Binding(get: { d.socket }, set: { k in app.updateLamp { $0.socket = k } })) {
         ForEach(SocketKind.allCases) { k in
           Text(socketText(k, d)).tag(k)
@@ -114,8 +146,13 @@ struct LampShadeSections: View {
     } header: {
       Text("Socket and bulb")
     } footer: {
-      if let warning = r.bulbWarning {
-        BulbWarning(text: warning)
+      VStack(alignment: .leading, spacing: 8) {
+        if d.socket == .m10 {
+          Text("For pendant sets and lamp bases with an M10 threaded tube: the tube goes through the small hole, a nut holds the shade, and the socket sits inside it.")
+        }
+        if let warning = r.bulbWarning {
+          BulbWarning(text: warning)
+        }
       }
     }
 
@@ -153,8 +190,12 @@ struct LampShadeSections: View {
     .id("details")
 
     Section("Printing and mounting") {
-      Text("Mount: push the socket's threaded sleeve up through the hole in the bottom plate, then screw the shade ring on from inside. Pop the bulb in through the top.")
-      Text("Print it plate-down. Up to about 45° prints clean; past that, add tree supports for the lowest row. Use an LED bulb.")
+      if d.socket == .m10 {
+        Text("Mount: slide the shade over the M10 threaded tube of your pendant set or lamp base and tighten the nut on the plate. Screw the socket on inside the shade, then pop the bulb in through the open end.")
+      } else {
+        Text("Mount: push the socket's threaded sleeve up through the hole in the bottom plate, then screw the shade ring on from inside. Pop the bulb in through the top.")
+      }
+      Text("Print it plate-down. Up to about 45° prints clean; past that, add tree supports. Use an LED bulb.")
     }
     .font(.subheadline)
     .foregroundStyle(.secondary)
@@ -164,6 +205,7 @@ struct LampShadeSections: View {
     switch k {
     case .e27: "E27 big (Ø 41 mm hole)"
     case .e14: "E14 small (Ø 29 mm hole)"
+    case .m10: "Pendant cord, M10 (Ø 10.5 mm hole)"
     case .custom: "Custom hole"
     }
   }

@@ -19,14 +19,22 @@ public struct LampShade: Codable, Hashable, Sendable {
   /// Height in % of the shape's own, 70...150 in 5 % steps.
   public var stretch: Int
   public var pattern: FacetPattern
+  /// % of the radius, 0...20 in 2 % steps (0: no ribs).
+  public var ribs: Int
+  /// % of the radius, 0...15 (0: no waves).
+  public var waves: Int
+  /// %, 0...100 in 5 % steps (0: smooth facets), and the random pattern's number.
+  public var crystal: Int
+  public var seed: Int
 
   public init(shape: ShadeShape = .globe, diameter: Int = 170, poly: Int = 3, wall: Double = 1.8,
               socket: SocketKind = .e27, customHole: Double = 41, bulb: BulbKind = .a60,
               color: ShadeColor = .natural, twist: Int = 0, stretch: Int = 100,
-              pattern: FacetPattern = .diamonds) {
+              pattern: FacetPattern = .diamonds, ribs: Int = 0, waves: Int = 0, crystal: Int = 0, seed: Int = 1) {
     self.shape = shape; self.diameter = diameter; self.poly = poly; self.wall = wall
     self.socket = socket; self.customHole = customHole; self.bulb = bulb; self.color = color
     self.twist = twist; self.stretch = stretch; self.pattern = pattern
+    self.ribs = ribs; self.waves = waves; self.crystal = crystal; self.seed = seed
   }
 
   public static let standard = LampShade()
@@ -46,11 +54,18 @@ public struct LampShade: Codable, Hashable, Sendable {
     twist = (try? c.decodeIfPresent(Int.self, forKey: .twist)) ?? d.twist
     stretch = (try? c.decodeIfPresent(Int.self, forKey: .stretch)) ?? d.stretch
     pattern = (try? c.decodeIfPresent(FacetPattern.self, forKey: .pattern)) ?? d.pattern
+    ribs = (try? c.decodeIfPresent(Int.self, forKey: .ribs)) ?? d.ribs
+    waves = (try? c.decodeIfPresent(Int.self, forKey: .waves)) ?? d.waves
+    crystal = (try? c.decodeIfPresent(Int.self, forKey: .crystal)) ?? d.crystal
+    seed = (try? c.decodeIfPresent(Int.self, forKey: .seed)) ?? d.seed
   }
 
   /// Twist and height snapped to their slider steps and ranges.
   public var steppedTwist: Int { Self.snap(twist, ShadeStyle.twistRange, ShadeStyle.twistStep) }
   public var steppedStretch: Int { Self.snap(stretch, ShadeStyle.heightRange, ShadeStyle.heightStep) }
+  public var steppedRibs: Int { Self.snap(ribs, ShadeStyle.ribsRange, ShadeStyle.ribsStep) }
+  public var steppedWaves: Int { Self.snap(waves, ShadeStyle.wavesRange, ShadeStyle.wavesStep) }
+  public var steppedCrystal: Int { Self.snap(crystal, ShadeStyle.crystalRange, ShadeStyle.crystalStep) }
 
   static func snap(_ v: Int, _ r: ClosedRange<Int>, _ step: Int) -> Int {
     let c = min(r.upperBound, max(r.lowerBound, v))
@@ -58,7 +73,10 @@ public struct LampShade: Codable, Hashable, Sendable {
   }
 
   public var style: ShadeStyle {
-    ShadeStyle(twist: Double(steppedTwist), stretch: Double(steppedStretch) / 100, pattern: pattern)
+    ShadeStyle(twist: Double(steppedTwist), stretch: Double(steppedStretch) / 100, pattern: pattern,
+               ribs: Double(steppedRibs) / 100, waves: Double(steppedWaves) / 100,
+               crystal: Double(steppedCrystal) / 100,
+               seed: steppedCrystal == 0 ? 0 : UInt64(bitPattern: Int64(seed)))
   }
 
   /// Wall snapped to the slider's 0.2 mm steps.
@@ -70,7 +88,7 @@ public struct LampShade: Codable, Hashable, Sendable {
 
   /// Widest custom hole this shade's plate takes (60 mm at most).
   public var maxCustomHole: Double {
-    let limit = maxHole(shape: shape, diameter: Double(diameter), poly: poly, wall: steppedWall, stretch: style.stretch)
+    let limit = maxHole(shape: shape, diameter: Double(diameter), poly: poly, wall: steppedWall, style: style)
     return max(LampSpec.customHoleRange.lowerBound, min(LampSpec.customHoleRange.upperBound, limit))
   }
 
@@ -91,8 +109,8 @@ public struct LampShade: Codable, Hashable, Sendable {
   /// Smallest diameter whose bottom plate takes the socket's hole (with the 3 mm plate ring).
   public var smallestForSocket: Int {
     let hole = socket == .custom ? LampSpec.customHoleRange.lowerBound : socketSpec.hole
-    let k = style.stretch
-    func ok(_ d: Int) -> Bool { maxHole(shape: shape, diameter: Double(d), poly: poly, wall: steppedWall, stretch: k) >= hole }
+    let st = style
+    func ok(_ d: Int) -> Bool { maxHole(shape: shape, diameter: Double(d), poly: poly, wall: steppedWall, style: st) >= hole }
     var lo = LampSpec.minDiameter, hi = LampSpec.maxDiameter
     if ok(lo) { return lo }
     while hi - lo > 1 { let mid = (lo + hi) / 2; if ok(mid) { hi = mid } else { lo = mid } }
@@ -121,6 +139,9 @@ public struct LampShade: Codable, Hashable, Sendable {
     d.wall = steppedWall
     d.twist = steppedTwist
     d.stretch = steppedStretch
+    d.ribs = steppedRibs
+    d.waves = steppedWaves
+    d.crystal = steppedCrystal
     let range = d.sizeRange(for: bed)
     d.diameter = min(range.upperBound, max(range.lowerBound, diameter))
     d.customHole = d.steppedCustomHole  // after the size: the plate limit depends on it
@@ -162,6 +183,9 @@ public struct LampShade: Codable, Hashable, Sendable {
     if steppedStretch != 100 { name += "_h\(steppedStretch)" }
     if steppedTwist != 0 { name += "_twist\(steppedTwist)" }
     if pattern != .diamonds { name += "_\(pattern.rawValue)" }
+    if steppedRibs != 0 { name += "_ribs\(steppedRibs)" }
+    if steppedWaves != 0 { name += "_waves\(steppedWaves)" }
+    if steppedCrystal != 0 { name += "_crystal\(steppedCrystal)-\(seed)" }
     return name
   }
 
@@ -225,6 +249,9 @@ public struct LampShadeReport: Sendable {
   public var polyText: String { "\(model.sides) sides × \(model.rows) rows" }
   public var heightText: String { "\(Int(model.height.rounded())) mm" }
   public var twistText: String { design.steppedTwist == 0 ? "none" : "\(design.steppedTwist)°" }
+  public var ribsText: String { design.steppedRibs == 0 ? "none" : "\(design.steppedRibs) % deep" }
+  public var wavesText: String { design.steppedWaves == 0 ? "none" : "\(design.steppedWaves) % deep" }
+  public var crystalText: String { design.steppedCrystal == 0 ? "none" : "\(design.steppedCrystal) %" }
   public var wallText: String {
     let w = design.steppedWall
     return String(format: "%.1f mm", w) + " (~\(Int((w / 0.45).rounded())) perimeters)"
@@ -255,7 +282,7 @@ public struct LampShadeReport: Sendable {
 
   public var overhangLine: (text: String, tone: Tone) {
     let o = model.overhang
-    return ("\(Int(o.rounded()))°" + (o > 46 ? ", support lowest row" : ""), o > 46 ? .warn : .ok)
+    return ("\(Int(o.rounded()))°" + (o > 46 ? ", may need supports" : ""), o > 46 ? .warn : .ok)
   }
 
   public static let timeNote = "A rough guide, worked out from the amount of plastic. The real time varies from printer to printer and with your slicer settings: speed, layer height, walls and infill. Your slicer shows the exact time once you load the STL."

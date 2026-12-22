@@ -120,16 +120,26 @@ public enum FacetPattern: String, CaseIterable, Codable, Sendable, Identifiable 
   }
 }
 
-/// The shape options beyond the web page's: twist, height and facet pattern. `.plain` makes
-/// exactly the web page's shade.
+/// The shape options beyond the web page's. `.plain` makes exactly the web page's shade.
 public struct ShadeStyle: Sendable, Equatable, Hashable {
   /// Degrees the top ring is turned against the bottom one.
   public var twist: Double
   /// Height as a share of the shape's own height (1 = as designed).
   public var stretch: Double
   public var pattern: FacetPattern
-  public init(twist: Double = 0, stretch: Double = 1, pattern: FacetPattern = .diamonds) {
+  /// Rib depth as a share of each ring's radius: a corner is added in the middle of every
+  /// facet and pushed in, so the shade gets a pointed rib at every original corner.
+  public var ribs: Double
+  /// Every other row pulled in by this share of its radius: folds like an accordion.
+  public var waves: Double
+  /// 0...1: how much the corners are moved at random (in, and sideways), from `seed`.
+  public var crystal: Double
+  public var seed: UInt64
+
+  public init(twist: Double = 0, stretch: Double = 1, pattern: FacetPattern = .diamonds,
+              ribs: Double = 0, waves: Double = 0, crystal: Double = 0, seed: UInt64 = 0) {
     self.twist = twist; self.stretch = stretch; self.pattern = pattern
+    self.ribs = ribs; self.waves = waves; self.crystal = crystal; self.seed = seed
   }
   public static let plain = ShadeStyle()
 
@@ -137,6 +147,27 @@ public struct ShadeStyle: Sendable, Equatable, Hashable {
   public static let twistStep = 5
   public static let heightRange: ClosedRange<Int> = 70...150
   public static let heightStep = 5
+  /// Ribs and waves in % of the radius, crystal in %.
+  public static let ribsRange: ClosedRange<Int> = 0...20
+  public static let ribsStep = 2
+  public static let wavesRange: ClosedRange<Int> = 0...15
+  public static let wavesStep = 1
+  public static let crystalRange: ClosedRange<Int> = 0...100
+  public static let crystalStep = 5
+}
+
+/// Small, fast, repeatable random numbers (SplitMix64): the same seed gives the same crystal.
+struct SplitMix {
+  var state: UInt64
+  mutating func next() -> UInt64 {
+    state &+= 0x9E37_79B9_7F4A_7C15
+    var z = state
+    z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+    return z ^ (z >> 31)
+  }
+  /// 0..<1
+  mutating func unit() -> Double { Double(next() >> 11) / Double(UInt64(1) << 53) }
 }
 
 /// Lamp socket: the hole for its shade ring, how far the socket body reaches above the plate,
@@ -149,16 +180,21 @@ public struct SocketSpec: Sendable, Equatable {
 }
 
 public enum SocketKind: String, CaseIterable, Codable, Sendable, Identifiable {
-  case e27, e14, custom
+  case e27, e14, m10, custom
   public var id: String { rawValue }
 
   public static let e27Spec = SocketSpec(hole: 41, top: 22, base: 14, drop: 0)
   public static let e14Spec = SocketSpec(hole: 29, top: 18, base: 10, drop: 6)
+  /// Pendant sets and lamp bases with an M10 threaded tube: the tube goes through a 10.5 mm
+  /// hole and the whole E27 socket (about 70 mm with its nut) sits inside the shade, so the
+  /// bulb is 48 mm further in than with the E27 shade ring.
+  public static let m10Spec = SocketSpec(hole: 10.5, top: 70, base: 14, drop: -48)
 
   public var label: String {
     switch self {
     case .e27: "E27 big socket"
     case .e14: "E14 small socket"
+    case .m10: "Pendant cord (M10)"
     case .custom: "Custom hole"
     }
   }
@@ -167,6 +203,7 @@ public enum SocketKind: String, CaseIterable, Codable, Sendable, Identifiable {
     switch self {
     case .e27: "E27"
     case .e14: "E14"
+    case .m10: "M10"
     case .custom: "Custom"
     }
   }
@@ -176,6 +213,7 @@ public enum SocketKind: String, CaseIterable, Codable, Sendable, Identifiable {
     switch self {
     case .e27: return Self.e27Spec
     case .e14: return Self.e14Spec
+    case .m10: return Self.m10Spec
     case .custom:
       let h = min(LampSpec.customHoleRange.upperBound, max(LampSpec.customHoleRange.lowerBound, customHole))
       let body = h >= 35 ? Self.e27Spec : Self.e14Spec
