@@ -32,7 +32,7 @@
 | 7 | Claude | `gh workflow run store-shots.yml` → iPhone 6.9" + iPad 13" screenshots; `upload_shots.py`; `review_shot.py` with the `unlimited` iPhone shot (the subscription stays MISSING_METADATA without it) | review shot ✅ 2026-12-22 (subscription READY_TO_SUBMIT); 20 store shots ✅ uploaded 2026-12-22 (run 51073214799, 23df4c9); container shots replaced with the screw-lid scene (run 51088103393, c28153f; `upload_shots.py DIR --replace NAME…`) |
 | 8 | Claude | `gh workflow run ios-testflight.yml` → TestFlight, then `testflight_team.py` (What to Test + attaches the build to 1.0.0) | ✅ build 10 (c28153f: + screw lid for containers) attached to 1.0.0 2026-12-22 |
 | 9 | Anel | TestFlight on the iPhone/iPad: try a free download, the paywall, a sandbox purchase | builds 1 + 3 tried |
-| 10 | Anel | App Privacy (Data Not Collected) in the web UI; attach the first subscription to version 1.0.0 (web UI only, Apple's rule), then **Add for Review** on the version page: only that makes the draft review submission (ticking the subscription alone doesn't) | privacy + tick ✅ 2026-12-22; Add for Review pending |
+| 10 | Anel | App Privacy (Data Not Collected) in the web UI; attach the first subscription to version 1.0.0 (web UI only, Apple's rule), then the subscription's own **Add for Review** (ticking it on the version page doesn't put it in the draft) and App Privacy's **Publish** button | ✅ 2026-12-22 |
 | 11 | Claude | `status.py` (read-only check), then `submit.py` | OK given 2026-12-22 ("when you done you can push to the app store for approval") |
 
 Scripts (outside this public repo, because of the review contact):
@@ -46,3 +46,5 @@ run each with `~/Projects/IOS/Playground/app-store-connect-tools/.venv/bin/pytho
 - Apple wants a price for every country, China included, even though the app isn't sold there
   (Una Piano's "missing metadata" on 2026-11-26).
 - The EU shows the app only once the account's DSA trader status is approved (same as the other apps).
+
+**SUBMITTED 2026-12-22 15:54 UTC**: version 1.0.0 (build 10, c28153f) + subscription group + Facet Studio Unlimited (monthly), review submission 499a73ad-79a4-468e-968a-164deec112cc, all WAITING_FOR_REVIEW. Release: automatically after approval.
