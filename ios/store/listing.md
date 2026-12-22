@@ -16,8 +16,9 @@ LAMP SHADE
 The first model is a faceted lamp shade for a standard lamp socket.
 • Eight shapes: globe, egg, barrel, bell, cone, drum, gem and hourglass
 • Size, height, number of facets, wall thickness, twist, and diamond or panel facets
+• Surface: ribs, accordion waves, or random crystal facets
 • Surprise me: a random new design with one tap
-• E27 or E14 socket, or your own hole size
+• E27 or E14 socket, a small M10 hole for pendant cords and lamp bases, or your own hole size
 • Five common bulbs, from a G45 mini globe to a G125 big globe
 • A 3D preview on your printer's bed with the bulb inside, in nine filament colours
 • See it at real size in a living room, kids' room, hallway or bedroom, by day or glowing at night (an example: the real lamp depends on your print, filament and bulb)

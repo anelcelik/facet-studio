@@ -3,7 +3,8 @@
 iPhone + iPad app that makes low-poly models for 3D printing and downloads them as STL files.
 Model 1: the lamp shade from the Facet Bulb web page (globe / egg / barrel, size, facets, wall,
 E27 / E14 / custom socket, bulb fit, overhang, filament, cost, print time), plus in the app: 5 more
-shapes (bell, cone, drum, gem, hourglass), height, twist, diamonds/panels, Surprise me, a bulb warning
+shapes (bell, cone, drum, gem, hourglass), height, twist, diamonds/panels, ribs/waves/crystal, an M10
+pendant-cord hole, Surprise me, a bulb warning
 with one-tap fixes, and room previews (living room, kids' room, hallway, bedroom; day/night).
 More models (bowls …) later.
 Free: 1 STL download a week. Facet Studio Unlimited: US$4.99/month. App Store plan: `APPSTORE.md`.
