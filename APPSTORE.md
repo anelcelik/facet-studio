@@ -27,17 +27,18 @@
 | 2 | Claude | Repo secrets for signing (same App Store Connect key as Dots & Boxes) | ✅ 2026-12-22 |
 | 3 | Claude | Register bundle ID com.anelcelik.FacetStudio through the API | ✅ 33Q789JWQQ |
 | 4 | **Anel** | App Store Connect › Apps › + New App: iOS, name **Facet Studio**, English (U.S.), bundle ID com.anelcelik.FacetStudio, SKU `FACETSTUDIO` (the API can't create apps) | ✅ app id 6850581359 |
-| 5 | Claude | Price (free), countries (all but China, like the other apps), subscription group + product + prices, listing from `ios/store/listing.md`, age rating, review notes | – |
-| 6 | Anel | Website: hand `website/` to the server's assistant (README there), like Una Piano | – |
-| 7 | Claude | `gh workflow run store-shots.yml` → iPhone 6.9" + iPad 13" screenshots; upload | – |
-| 8 | Claude | `gh workflow run ios-testflight.yml` → TestFlight | – |
-| 9 | Anel | TestFlight on the iPhone/iPad: try a free download, the paywall, a sandbox purchase | – |
+| 5 | Claude | Price (free), countries (all but China, like the other apps), subscription group + product + prices, listing from `ios/store/listing.md`, age rating, review notes | ✅ listing re-sent 2026-12-22 (bowls, containers, boxes) |
+| 6 | Anel | Website: hand `website/` to the server's assistant (README there), like Una Piano | ❌ all three pages 404 on 2026-12-22 |
+| 7 | Claude | `gh workflow run store-shots.yml` → iPhone 6.9" + iPad 13" screenshots; `upload_shots.py`; `review_shot.py` with the `unlimited` iPhone shot (the subscription stays MISSING_METADATA without it) | – |
+| 8 | Claude | `gh workflow run ios-testflight.yml` → TestFlight, then `testflight_team.py` (What to Test + attaches the build to 1.0.0) | builds 1, 3; bowls/containers/boxes build running 2026-12-22 |
+| 9 | Anel | TestFlight on the iPhone/iPad: try a free download, the paywall, a sandbox purchase | builds 1 + 3 tried |
 | 10 | Anel | App Privacy (Data Not Collected) in the web UI; attach the first subscription to version 1.0.0 (web UI only, Apple's rule) | – |
-| 11 | Claude, needs OK | Submit for review | – |
+| 11 | Claude | `status.py` (read-only check), then `submit.py` | OK given 2026-12-22 ("when you done you can push to the app store for approval") |
 
-Scripts for steps 5 and 7 (outside this public repo, because of the review contact):
-`~/Projects/apps/iphone-ipad/facet-studio-asc/` — `setup_sales.py`, `fill_listing.py`,
-`upload_shots.py DIR`; run each with `~/Projects/IOS/Playground/app-store-connect-tools/.venv/bin/python -I`.
+Scripts (outside this public repo, because of the review contact):
+`~/Projects/apps/iphone-ipad/facet-studio-asc/` — `setup_sales.py`, `fill_listing.py`, `upload_shots.py DIR`,
+`review_shot.py PNG`, `testflight_team.py`, `status.py` (what review still needs, changes nothing), `submit.py`;
+run each with `~/Projects/IOS/Playground/app-store-connect-tools/.venv/bin/python -I`.
 
 ## Notes
 - Apple's guideline 3.1.2: the paywall shows name, length, price, auto-renew text, Restore Purchases,
