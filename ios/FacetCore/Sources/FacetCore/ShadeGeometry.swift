@@ -29,14 +29,16 @@ public struct ShadeModel: Sendable {
   public var triangleCount: Int { triangles.count / 3 }
 }
 
-/// Builds the shade exactly as the web page does: an outer and an inner faceted shell
-/// (rings offset by half a facet every other row), a flat top rim, and a bottom plate
-/// with a round hole for the socket's shade ring.
-public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Double, hole: Double) -> ShadeModel {
+/// Builds the shade as the web page does: an outer and an inner faceted shell (rings offset
+/// by half a facet every other row), a flat top rim, and a bottom plate with a round hole for
+/// the socket's shade ring. With `.plain` style the triangles are exactly the web page's;
+/// the style can turn the rings (twist), stretch the height and line the rows up (panels).
+public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Double, hole: Double,
+                       style: ShadeStyle = .plain) -> ShadeModel {
   let level = Level.of(poly)
   let S = level.sides, N = level.rows
   let plate = LampSpec.plate
-  let (prof, inner) = outlines(shape: shape, diameter: diameter, rows: N, wall: wall)
+  let (prof, inner) = outlines(shape: shape, diameter: diameter, rows: N, wall: wall, stretch: style.stretch)
   var tris: [Vec3] = []
   tris.reserveCapacity((4 * S * N + 2 * S + 2 * (S + LampSpec.holeSegments) + 2 * LampSpec.holeSegments) * 3)
 
@@ -49,8 +51,8 @@ public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Dou
   func outward(_ p: Vec3) -> Vec3 { Vec3(p.x, p.y, 0) }
   func inward(_ p: Vec3) -> Vec3 { Vec3(-p.x, -p.y, 0) }
 
-  let O = prof.enumerated().map { ringPoints($0.element.r, $0.element.z, row: $0.offset, sides: S) }
-  let I = inner.enumerated().map { ringPoints($0.element.r, $0.element.z, row: $0.offset, sides: S) }
+  let O = prof.enumerated().map { ringPoints($0.element.r, $0.element.z, row: $0.offset, rows: N, sides: S, style: style) }
+  let I = inner.enumerated().map { ringPoints($0.element.r, $0.element.z, row: $0.offset, rows: N, sides: S, style: style) }
 
   func strip(_ A: [Vec3], _ B: [Vec3], _ parity: Int, outer: Bool) {
     for j in 0..<S {
@@ -130,23 +132,26 @@ public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Dou
   )
 }
 
-/// The corners of one ring; every other row is turned by half a facet.
-func ringPoints(_ r: Double, _ z: Double, row i: Int, sides S: Int) -> [Vec3] {
-  (0..<S).map { j in
-    let p = 2 * Double.pi * Double(j) / Double(S) + Double(i % 2) * Double.pi / Double(S)
+/// The corners of one ring. Diamonds: every other row is turned by half a facet. Twist turns
+/// row i by i/N of the twist (the bottom ring stays put, so the plate is the same).
+func ringPoints(_ r: Double, _ z: Double, row i: Int, rows N: Int, sides S: Int, style: ShadeStyle) -> [Vec3] {
+  let half = style.pattern == .diamonds ? Double(i % 2) * Double.pi / Double(S) : 0
+  let turn = style.twist * Double.pi / 180 * Double(i) / Double(N)
+  return (0..<S).map { j in
+    let p = 2 * Double.pi * Double(j) / Double(S) + half + turn
     return Vec3(r * cos(p), r * sin(p), z)
   }
 }
 
 /// Width, depth and height of a shade without building the mesh (the ring corners are its
 /// outermost points; the socket hole lies inside). Same numbers as `ShadeModel`'s.
-public func shadeExtents(shape: ShadeShape, diameter: Double, poly: Int, wall: Double)
+public func shadeExtents(shape: ShadeShape, diameter: Double, poly: Int, wall: Double, style: ShadeStyle = .plain)
   -> (width: Double, depth: Double, height: Double) {
   let level = Level.of(poly)
-  let (outer, inner) = outlines(shape: shape, diameter: diameter, rows: level.rows, wall: wall)
+  let (outer, inner) = outlines(shape: shape, diameter: diameter, rows: level.rows, wall: wall, stretch: style.stretch)
   var minX = Double.infinity, maxX = -Double.infinity, minY = Double.infinity, maxY = -Double.infinity, maxZ = 0.0
   for (i, p) in Array(outer.enumerated()) + Array(inner.enumerated()) {
-    for v in ringPoints(p.r, p.z, row: i, sides: level.sides) {
+    for v in ringPoints(p.r, p.z, row: i, rows: level.rows, sides: level.sides, style: style) {
       minX = min(minX, v.x); maxX = max(maxX, v.x)
       minY = min(minY, v.y); maxY = max(maxY, v.y)
       maxZ = max(maxZ, v.z)
@@ -156,12 +161,12 @@ public func shadeExtents(shape: ShadeShape, diameter: Double, poly: Int, wall: D
 }
 
 /// Outer outline (radius, height) of each ring, and the inner one: the wall offset inwards
-/// by `wall`, mitred at the corners, starting on top of the plate.
-func outlines(shape: ShadeShape, diameter: Double, rows N: Int, wall: Double)
+/// by `wall`, mitred at the corners, starting on top of the plate. `stretch` scales the height.
+func outlines(shape: ShadeShape, diameter: Double, rows N: Int, wall: Double, stretch: Double = 1)
   -> (outer: [(r: Double, z: Double)], inner: [(r: Double, z: Double)]) {
   let R = diameter / 2
   let plate = LampSpec.plate
-  let prof = shape.rings(N).map { (r: $0.r * R, z: $0.z * R) }
+  let prof = shape.rings(N).map { (r: $0.r * R, z: $0.z * R * stretch) }
   func ang(_ i: Int) -> Double { atan2(prof[i + 1].r - prof[i].r, prof[i + 1].z - prof[i].z) }
   var inner: [(r: Double, z: Double)] = []
   for (i, p) in prof.enumerated() {
@@ -181,9 +186,9 @@ func outlines(shape: ShadeShape, diameter: Double, rows N: Int, wall: Double)
 
 /// Widest socket hole the bottom plate can take: the plate keeps at least `LampSpec.plateRing` mm
 /// between the hole and the inner wall's flats. Rounded down to 0.5 mm.
-public func maxHole(shape: ShadeShape, diameter: Double, poly: Int, wall: Double) -> Double {
+public func maxHole(shape: ShadeShape, diameter: Double, poly: Int, wall: Double, stretch: Double = 1) -> Double {
   let level = Level.of(poly)
-  let inner = outlines(shape: shape, diameter: diameter, rows: level.rows, wall: wall).inner
+  let inner = outlines(shape: shape, diameter: diameter, rows: level.rows, wall: wall, stretch: stretch).inner
   let flats = inner[0].r * cos(Double.pi / Double(level.sides))
   return ((flats - LampSpec.plateRing) * 2 * 2).rounded(.down) / 2
 }

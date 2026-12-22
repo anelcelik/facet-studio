@@ -2,14 +2,17 @@
 
 iPhone + iPad app that makes low-poly models for 3D printing and downloads them as STL files.
 Model 1: the lamp shade from the Facet Bulb web page (globe / egg / barrel, size, facets, wall,
-E27 / E14 / custom socket, bulb fit, overhang, filament, cost, print time). More models (bowls …) later.
+E27 / E14 / custom socket, bulb fit, overhang, filament, cost, print time), plus in the app: 5 more
+shapes (bell, cone, drum, gem, hourglass), height, twist, diamonds/panels, Surprise me, a bulb warning
+with one-tap fixes, and room previews (living room, kids' room, hallway, bedroom; day/night).
+More models (bowls …) later.
 Free: 1 STL download a week. Facet Studio Unlimited: US$4.99/month. App Store plan: `APPSTORE.md`.
 
 ## Folders
 | Path | What |
 |---|---|
 | `ios/FacetCore/` | Swift package without UIKit: geometry (port of the web page), STL writer, facet edges, Details texts, free-download rule, rating rule, store scenes. **Tests run on Linux.** |
-| `ios/Sources/FacetStudio/` | The SwiftUI app: layout, controls, SceneKit preview, download + share sheet, paywall (StoreKit 2), settings |
+| `ios/Sources/FacetStudio/` | The SwiftUI app: layout, controls, SceneKit preview, rooms (`RoomScene.swift`), download + share sheet, paywall (StoreKit 2), settings |
 | `ios/Resources/` | App icon, Caveat title font (+ licence), privacy manifest, launch colour |
 | `ios/Package.swift`, `ios/xtool.yml` | Build on Linux with xtool |
 | `ios/project.yml` | Xcode project for GitHub's Mac (XcodeGen), used for TestFlight / App Store |
@@ -38,5 +41,5 @@ uv run --with pillow --with numpy python tools/make_icon.py
 
 ## Screenshot scenes
 `-storeScene <name>` opens a fixed design without saving anything or asking the App Store:
-globe, egg, barrel, facets, details, unlimited (FacetCore/StoreScenes.swift; a test checks each
+living, globe, bedroom, twist, kids, hallway, details, unlimited (FacetCore/StoreScenes.swift; a test checks each
 one fits the bed and the bulb).

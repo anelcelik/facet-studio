@@ -66,23 +66,51 @@ struct GraphPaper: View {
   }
 }
 
-/// The little shape outlines on the shape chips (the web page's SVG icons, 18 × 22).
+/// A shape's outline as a low-poly silhouette, drawn from the same rings as the model, so
+/// every shape gets its icon. Centred, keeping its proportions.
 struct ShapeIcon: Shape {
   let shape: ShadeShape
   func path(in rect: CGRect) -> Path {
-    let pts: [(CGFloat, CGFloat)]
-    switch shape {
-    case .globe: pts = [(5, 20), (2, 13), (4, 5), (9, 2), (14, 5), (16, 13), (13, 20)]
-    case .egg: pts = [(5, 21), (2, 14), (3, 7), (7, 2), (11, 2), (15, 7), (16, 14), (13, 21)]
-    case .barrel: pts = [(5, 21), (2, 15), (2, 8), (5, 2), (13, 2), (16, 8), (16, 15), (13, 21)]
-    }
-    let sx = rect.width / 18, sy = rect.height / 22
+    let ring = shape.rings(4)
+    let top = ring.map(\.z).max() ?? 1
+    let k = min(rect.width / 2, rect.height / CGFloat(top))
+    let base = rect.midY + CGFloat(top) * k / 2
     var p = Path()
-    for (i, q) in pts.enumerated() {
-      let pt = CGPoint(x: rect.minX + q.0 * sx, y: rect.minY + q.1 * sy)
+    for (i, q) in ring.enumerated() {
+      let pt = CGPoint(x: rect.midX + CGFloat(q.r) * k, y: base - CGFloat(q.z) * k)
       if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+    }
+    for q in ring.reversed() {
+      p.addLine(to: CGPoint(x: rect.midX - CGFloat(q.r) * k, y: base - CGFloat(q.z) * k))
     }
     p.closeSubpath()
     return p
+  }
+}
+
+/// ⓘ that opens a short note in a popover (also on iPhone).
+struct InfoButton: View {
+  let title: String
+  let note: String
+  @State private var open = false
+
+  var body: some View {
+    Button { open = true } label: {
+      Image(systemName: "info.circle")
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.borderless)
+    .foregroundStyle(Theme.accentText)
+    .accessibilityLabel("About \(title.lowercased())")
+    .popover(isPresented: $open) {
+      VStack(alignment: .leading, spacing: 6) {
+        Text(title).font(.headline)
+        Text(note).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+      }
+      .padding(16)
+      .frame(idealWidth: 320, maxWidth: 340, alignment: .leading)
+      .presentationCompactAdaptation(.popover)
+    }
   }
 }

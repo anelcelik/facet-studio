@@ -13,6 +13,8 @@ struct DownloadBar: View {
   @Environment(\.requestReview) private var requestReview
   @State private var shareAnchor: CGRect = .zero
   @State private var error: String?
+  /// Set while "Bulb too big, are you sure?" is open.
+  @State private var bulbCheck: Way?
 
   var body: some View {
     let state = app.downloadState
@@ -55,6 +57,22 @@ struct DownloadBar: View {
     .padding(.bottom, 8)
     .background(.bar)
     .overlay(alignment: .top) { Divider() }
+    .alert("Bulb too big", isPresented: Binding(get: { bulbCheck != nil }, set: { if !$0 { bulbCheck = nil } }),
+           presenting: bulbCheck) { way in
+      Button(way == .save ? "Download Anyway" : "Share Anyway") {
+        // After the alert has gone, so the next screen can open.
+        Task {
+          try? await Task.sleep(for: .milliseconds(350))
+          go(way, confirmed: true)
+        }
+      }
+      if let size = app.bulbFixes.size {
+        Button("Make It Fit (Ø \(size) mm)") { app.updateLamp { $0.diameter = size } }
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { way in
+      Text("\(app.lampReport.bulbWarning ?? "") Are you sure you want to \(way == .save ? "download" : "share") it like this?")
+    }
   }
 
   @ViewBuilder private func caption(_ state: AppModel.DownloadState) -> some View {
@@ -78,10 +96,14 @@ struct DownloadBar: View {
 
   private enum Way { case save, share }
 
-  private func go(_ way: Way) {
+  private func go(_ way: Way, confirmed: Bool = false) {
     error = nil
     if app.downloadState.isLocked {
       app.showPaywall = true
+      return
+    }
+    if !confirmed && app.lampReport.bulbProblem != nil {
+      bulbCheck = way
       return
     }
     let url: URL

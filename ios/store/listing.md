@@ -7,24 +7,26 @@ Facet Studio
 Low-poly STL models to print
 
 ## Promotional text (170)
-Design a faceted lamp shade for your 3D printer in a minute: pick the shape, size, facets and bulb, see it in 3D on your printer's bed, and download the STL.
+Design a faceted lamp shade for your 3D printer: pick one of 8 shapes, twist it, see it glowing in a room, and download the STL.
 
 ## Description
 Facet Studio makes low-poly models for your 3D printer, right on your iPhone or iPad. Change a few settings, watch the 3D preview update, and download a ready-to-slice STL file.
 
 LAMP SHADE
 The first model is a faceted lamp shade for a standard lamp socket.
-• Three shapes: globe, egg and barrel
-• Size, number of facets and wall thickness
+• Eight shapes: globe, egg, barrel, bell, cone, drum, gem and hourglass
+• Size, height, number of facets, wall thickness, twist, and diamond or panel facets
+• Surprise me: a random new design with one tap
 • E27 or E14 socket, or your own hole size
 • Five common bulbs, from a G45 mini globe to a G125 big globe
 • A 3D preview on your printer's bed with the bulb inside, in nine filament colours
+• See it at real size in a living room, kids' room, hallway or bedroom, by day or glowing at night (an example: the real lamp depends on your print, filament and bulb)
 
 KNOW BEFORE YOU PRINT
 • Whether it fits your printer
-• Whether the bulb fits, and how much room it has
+• Whether the bulb fits, and one tap to fix it when it doesn't
 • The steepest overhang, so you know if it needs supports
-• Filament weight and length, material cost in your currency, and a print time estimate
+• Filament weight and length, material cost in your currency, and a rough print time (your slicer has the exact one)
 
 MADE FOR YOUR PRINTER
 Enter your printer's build plate once (any size, width × depth × height) and every model is made to fit it: a bigger plate allows bigger models, and tall shapes stay within your printer's height.

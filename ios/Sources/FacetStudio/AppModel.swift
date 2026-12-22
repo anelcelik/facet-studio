@@ -34,13 +34,18 @@ final class AppModel {
   /// Line under the download button after a download ("Saved …").
   var status: String?
   var lampOn = true
+  /// Printer plate or one of the rooms.
+  var place: PreviewPlace = .printer
   /// Bumped to put the 3D view back to its starting angle.
   var recenter = 0
+  /// Bumped on every "Surprise me" (for its haptic).
+  private(set) var surprises = 0
   /// "Now" for the free-download week; refreshed when the app comes to the front and after a
   /// download, so the button changes when the week is over.
   var clock = Date()
 
   @ObservationIgnored private var reportCache: LampShadeReport?
+  @ObservationIgnored private var fixCache: (lamp: LampShade, bed: PrinterBed, fixes: BulbFixes)?
 
   init(scene: StoreScene?) {
     self.scene = scene
@@ -53,6 +58,8 @@ final class AppModel {
       rating = RatingRule()
       subscription.offline = true
       showPaywall = scene.sheet == .paywall
+      place = scene.place
+      lampOn = scene.lampOn
     } else {
       let stored = Saved.load(PrinterBed.self, key: "bed")
       printerFirstRun = stored == nil
@@ -88,6 +95,47 @@ final class AppModel {
     lamp = d
     status = nil
     if scene == nil { Saved.save(lamp, key: "lampShade") }
+  }
+
+  /// A random shape, facets, twist, height, pattern and colour; size, wall, socket and bulb
+  /// stay. If the bulb no longer fits, the shade grows until it does (when the plate allows).
+  func surprise() {
+    surprises += 1
+    updateLamp { d in
+      d.shape = ShadeShape.allCases.filter { $0 != d.shape }.randomElement() ?? d.shape
+      d.poly = Int.random(in: 1...Level.all.count)
+      d.twist = Bool.random() ? 0 : Int.random(in: 2...12) * 5
+      d.stretch = Int.random(in: 17...26) * 5
+      d.pattern = Int.random(in: 0..<3) == 0 ? .panels : .diamonds
+      d.color = ShadeColor.allCases.filter { $0 != d.color }.randomElement() ?? d.color
+    }
+    if lampReport.bulbProblem != nil, let size = bulbFixes.size {
+      updateLamp { $0.diameter = size }
+    }
+  }
+
+  struct BulbFixes {
+    /// Smallest size at which the bulb fits.
+    var size: Int?
+    /// Biggest other bulb that fits the shade as it is.
+    var bulb: BulbKind?
+  }
+
+  /// Ways out when the bulb doesn't fit (worked out once per design).
+  var bulbFixes: BulbFixes {
+    let d = lamp, b = bed
+    if let c = fixCache, c.lamp == d, c.bed == b { return c.fixes }
+    let bulb = BulbKind.allCases
+      .filter { k in
+        guard k != d.bulb else { return false }
+        var t = d
+        t.bulb = k
+        return LampShadeReport(design: t, bed: b).bulbProblem == nil
+      }
+      .max { $0.spec.diameter < $1.spec.diameter }
+    let fixes = BulbFixes(size: d.diameterForBulb(bed: b), bulb: bulb)
+    fixCache = (d, b, fixes)
+    return fixes
   }
 
   func setBed(_ b: PrinterBed) {

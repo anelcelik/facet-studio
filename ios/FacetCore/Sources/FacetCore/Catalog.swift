@@ -32,17 +32,25 @@ public struct Level: Sendable, Equatable {
 }
 
 public enum ShadeShape: String, CaseIterable, Codable, Sendable, Identifiable {
-  case globe, egg, barrel
+  // The first three are the web page's; the rest were added in the app.
+  case globe, egg, barrel, bell, cone, drum, gem, hourglass
   public var id: String { rawValue }
   public var label: String {
     switch self {
     case .globe: "Globe"
     case .egg: "Egg"
     case .barrel: "Barrel"
+    case .bell: "Bell"
+    case .cone: "Cone"
+    case .drum: "Drum"
+    case .gem: "Gem"
+    case .hourglass: "Hourglass"
     }
   }
 
   /// The outline from the bed up: rings + 1 points of (radius, height) in units of R = D/2.
+  /// The widest ring is always r = 1, so the size is the shade's real width. The added shapes
+  /// keep their walls within about 40° of upright so they print without supports.
   public func rings(_ n: Int) -> [(r: Double, z: Double)] {
     let d2r = Double.pi / 180
     var out: [(r: Double, z: Double)] = []
@@ -67,9 +75,68 @@ public enum ShadeShape: String, CaseIterable, Codable, Sendable, Identifiable {
         let a = u < 0.5 ? 0.38 : 0.28
         out.append((1 - a * (2 * u - 1) * (2 * u - 1), 1.6 * u))
       }
+    case .bell:
+      // Narrow at the plate, flaring out to the rim.
+      for i in 0...n {
+        let u = Double(i) / Double(n)
+        out.append((0.46 + 0.54 * pow(u, 1.7), 1.3 * u))
+      }
+    case .cone:
+      for i in 0...n {
+        let u = Double(i) / Double(n)
+        out.append((0.5 + 0.5 * u, 1.25 * u))
+      }
+    case .drum:
+      for i in 0...n {
+        out.append((1, 1.4 * Double(i) / Double(n)))
+      }
+    case .gem:
+      // Widest a third of the way up, then a long taper: a cut stone.
+      for i in 0...n {
+        let u = Double(i) / Double(n), k = 0.34
+        let r = u < k ? 0.72 + 0.28 * (u / k) : 1 - 0.36 * ((u - k) / (1 - k))
+        out.append((r, 1.45 * u))
+      }
+    case .hourglass:
+      for i in 0...n {
+        let u = Double(i) / Double(n)
+        out.append((1 - 0.3 * sin(Double.pi * u), 1.5 * u))
+      }
     }
     return out
   }
+}
+
+/// How the facets meet: every other row turned by half a facet (triangles, as on the web
+/// page), or rows lined up (flat panels).
+public enum FacetPattern: String, CaseIterable, Codable, Sendable, Identifiable {
+  case diamonds, panels
+  public var id: String { rawValue }
+  public var label: String {
+    switch self {
+    case .diamonds: "Diamonds"
+    case .panels: "Panels"
+    }
+  }
+}
+
+/// The shape options beyond the web page's: twist, height and facet pattern. `.plain` makes
+/// exactly the web page's shade.
+public struct ShadeStyle: Sendable, Equatable, Hashable {
+  /// Degrees the top ring is turned against the bottom one.
+  public var twist: Double
+  /// Height as a share of the shape's own height (1 = as designed).
+  public var stretch: Double
+  public var pattern: FacetPattern
+  public init(twist: Double = 0, stretch: Double = 1, pattern: FacetPattern = .diamonds) {
+    self.twist = twist; self.stretch = stretch; self.pattern = pattern
+  }
+  public static let plain = ShadeStyle()
+
+  public static let twistRange: ClosedRange<Int> = 0...90
+  public static let twistStep = 5
+  public static let heightRange: ClosedRange<Int> = 70...150
+  public static let heightStep = 5
 }
 
 /// Lamp socket: the hole for its shade ring, how far the socket body reaches above the plate,

@@ -10,14 +10,24 @@ struct LampShadeSections: View {
     let r = app.lampReport
 
     Section {
-      HStack(spacing: 8) {
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
         ForEach(ShadeShape.allCases) { s in
           ShapeChip(shape: s, selected: d.shape == s) { app.updateLamp { $0.shape = s } }
         }
       }
       .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
     } header: {
-      Text("Shape")
+      HStack {
+        Text("Shape")
+        Spacer()
+        Button { app.surprise() } label: {
+          Label("Surprise me", systemImage: "dice")
+            .font(.subheadline.weight(.semibold))
+            .textCase(nil)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: app.surprises)
+        .accessibilityHint("Picks a random shape, facets, twist, height and colour")
+      }
     }
 
     let sizes = d.sizeRange(for: app.bed)
@@ -41,25 +51,50 @@ struct LampShadeSections: View {
         app.updateLamp { $0.diameter = Int(v.rounded()) }
       }
       .disabled(sizes.lowerBound == sizes.upperBound)
-      SliderRow(title: "Poly", value: r.polyText, number: Double(d.poly), range: 1...Double(Level.all.count), step: 1) { v in
-        app.updateLamp { $0.poly = Int(v.rounded()) }
+      SliderRow(title: "Height", value: "\(r.heightText) · \(d.steppedStretch) %", number: Double(d.steppedStretch),
+                range: Double(ShadeStyle.heightRange.lowerBound)...Double(ShadeStyle.heightRange.upperBound),
+                step: Double(ShadeStyle.heightStep)) { v in
+        app.updateLamp { $0.stretch = Int(v.rounded()) }
       }
       SliderRow(title: "Wall", value: r.wallText, number: d.steppedWall, range: LampSpec.wallRange, step: LampSpec.wallStep) { v in
         app.updateLamp { $0.wall = v }
       }
+    } header: {
+      Text("Size")
     } footer: {
-      VStack(alignment: .leading, spacing: 6) {
-        if tooSmall {
-          Text("Your printer plate is too small for a lamp shade with the \(d.socket.shortName) socket. Try the E14 socket or a custom hole.")
-            .foregroundStyle(Theme.warn)
-        } else {
-          Text("On your printer plate this shade can be \(sizes.lowerBound)–\(sizes.upperBound) mm across.")
-        }
-        Text("Poly is how many flat facets the shade has: 1 is chunky, 6 is the roundest.")
+      if tooSmall {
+        Text("Your printer plate is too small for a lamp shade with the \(d.socket.shortName) socket. Try the E14 socket or a custom hole.")
+          .foregroundStyle(Theme.warn)
+      } else {
+        Text("On your printer plate this shade can be \(sizes.lowerBound)–\(sizes.upperBound) mm across. Height 100 % is the shape as designed.")
       }
     }
 
-    Section("Socket and bulb") {
+    Section {
+      SliderRow(title: "Poly", value: r.polyText, number: Double(d.poly), range: 1...Double(Level.all.count), step: 1,
+                detents: true) { v in
+        app.updateLamp { $0.poly = Int(v.rounded()) }
+      }
+      LabeledContent("Pattern") {
+        Picker("Pattern", selection: Binding(get: { d.pattern }, set: { p in app.updateLamp { $0.pattern = p } })) {
+          ForEach(FacetPattern.allCases) { p in Text(p.label).tag(p) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 230)
+      }
+      SliderRow(title: "Twist", value: r.twistText, number: Double(d.steppedTwist),
+                range: Double(ShadeStyle.twistRange.lowerBound)...Double(ShadeStyle.twistRange.upperBound),
+                step: Double(ShadeStyle.twistStep)) { v in
+        app.updateLamp { $0.twist = Int(v.rounded()) }
+      }
+    } header: {
+      Text("Facets")
+    } footer: {
+      Text("Poly is how many flat facets the shade has: 1 is chunky, 6 is the roundest. Diamonds turns every other row; Panels lines them up. Twist turns each row a little further, like a spiral.")
+    }
+
+    Section {
       Picker("Socket", selection: Binding(get: { d.socket }, set: { k in app.updateLamp { $0.socket = k } })) {
         ForEach(SocketKind.allCases) { k in
           Text(socketText(k, d)).tag(k)
@@ -75,6 +110,12 @@ struct LampShadeSections: View {
         ForEach(BulbKind.allCases) { b in
           Text("\(b.label), Ø \(Int(b.spec.diameter)) mm").tag(b)
         }
+      }
+    } header: {
+      Text("Socket and bulb")
+    } footer: {
+      if let warning = r.bulbWarning {
+        BulbWarning(text: warning)
       }
     }
 
@@ -93,11 +134,19 @@ struct LampShadeSections: View {
 
     Section("Details") {
       ForEach(r.lines(costText: app.costText(r.estimate))) { line in
-        LabeledContent(line.label) {
-          Text(line.value)
-            .monospacedDigit()
-            .foregroundStyle(Theme.tone(line.tone))
-            .multilineTextAlignment(.trailing)
+        LabeledContent {
+          HStack(spacing: 0) {
+            Text(line.value)
+              .monospacedDigit()
+              .foregroundStyle(Theme.tone(line.tone))
+              .multilineTextAlignment(.trailing)
+            if let note = line.note {
+              InfoButton(title: line.label, note: note)
+                .padding(.trailing, -12)
+            }
+          }
+        } label: {
+          Text(line.label)
         }
       }
     }
@@ -124,14 +173,25 @@ struct LampShadeSections: View {
   }
 }
 
-/// Title and value on one line, slider below (as on the web page).
+/// Title and value on one line, slider below (as on the web page). The thumb follows the
+/// finger smoothly and the design gets the value snapped to `step`. (iOS's own stepped slider
+/// taps the phone on every step, 150 times across the Size slider, so the steps are done
+/// here.) Only sliders with a few clear stops (`detents`) give a light tick at each one.
 struct SliderRow: View {
   let title: String
   let value: String
   let number: Double
   let range: ClosedRange<Double>
   let step: Double
+  var detents = false
   let set: (Double) -> Void
+
+  @State private var drag: Double?
+
+  private func clamp(_ v: Double) -> Double { min(range.upperBound, max(range.lowerBound, v)) }
+  private func snap(_ v: Double) -> Double {
+    range.lowerBound + ((clamp(v) - range.lowerBound) / step).rounded() * step
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
@@ -140,12 +200,48 @@ struct SliderRow: View {
         Spacer()
         Text(value).monospacedDigit().foregroundStyle(.secondary)
       }
-      Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, number)) }, set: set),
-             in: range, step: step)
+      Slider(value: Binding(get: { drag ?? clamp(number) },
+                            set: { v in
+                              drag = v
+                              let s = snap(v)
+                              if abs(s - number) > step / 1000 { set(s) }
+                            }),
+             in: range,
+             onEditingChanged: { editing in if !editing { drag = nil } })
+        .sensoryFeedback(.selection, trigger: snap(drag ?? number)) { _, _ in detents && drag != nil }
         .accessibilityLabel(title)
         .accessibilityValue(value)
     }
     .padding(.vertical, 2)
+  }
+}
+
+/// The bulb warning under the bulb picker, with the ways to fix it.
+private struct BulbWarning: View {
+  @Environment(AppModel.self) private var app
+  let text: String
+
+  var body: some View {
+    let fixes = app.bulbFixes
+    VStack(alignment: .leading, spacing: 8) {
+      Label(text, systemImage: "exclamationmark.triangle.fill")
+        .foregroundStyle(Theme.warn)
+      HStack(spacing: 8) {
+        if let size = fixes.size {
+          Button("Make it Ø \(size) mm") { app.updateLamp { $0.diameter = size } }
+        }
+        if let bulb = fixes.bulb {
+          Button("Use \(bulb.code)") { app.updateLamp { $0.bulb = bulb } }
+        }
+      }
+      .buttonStyle(.bordered)
+      .controlSize(.small)
+      .textCase(nil)
+      if fixes.size == nil && fixes.bulb == nil {
+        Text("No size fits this bulb on your printer plate. Pick a smaller bulb.")
+      }
+    }
+    .padding(.top, 4)
   }
 }
 
@@ -156,19 +252,24 @@ struct ShapeChip: View {
 
   var body: some View {
     Button(action: action) {
-      HStack(spacing: 7) {
+      VStack(spacing: 4) {
         ShapeIcon(shape: shape)
           .stroke(style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
-          .frame(width: 15, height: 19)
-        Text(shape.label).font(.subheadline.weight(.medium))
+          .frame(width: 24, height: 26)
+        Text(shape.label)
+          .font(.caption.weight(.medium))
+          .lineLimit(1)
+          .minimumScaleFactor(0.75)
       }
-      .frame(maxWidth: .infinity, minHeight: 44)
+      .frame(maxWidth: .infinity, minHeight: 62)
       .foregroundStyle(selected ? Color(uiColor: .systemBackground) : .primary)
-      .background(selected ? Color.primary : Color.clear, in: Capsule())
-      .overlay(Capsule().strokeBorder(selected ? Color.primary : Color(uiColor: .separator)))
-      .contentShape(Capsule())
+      .background(selected ? Color.primary : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .strokeBorder(selected ? Color.primary : Color(uiColor: .separator)))
+      .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
     .buttonStyle(.plain)
+    .accessibilityLabel(shape.label)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }

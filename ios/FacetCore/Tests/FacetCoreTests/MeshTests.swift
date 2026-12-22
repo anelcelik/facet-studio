@@ -22,13 +22,31 @@ final class MeshTests: XCTestCase {
     return out
   }
 
+  /// Every shape with the twist, height and pattern options at their ends.
+  static var styledDesigns: [LampShade] {
+    var out: [LampShade] = []
+    for shape in ShadeShape.allCases {
+      for poly in [1, 3, 6] {
+        for twist in [0, 45, 90] {
+          for stretch in [70, 150] {
+            for pattern in FacetPattern.allCases {
+              out.append(LampShade(shape: shape, diameter: 170, poly: poly, twist: twist, stretch: stretch,
+                                   pattern: pattern).clamped(to: PrinterBed(x: 350, y: 350, z: 350)))
+            }
+          }
+        }
+      }
+    }
+    return out
+  }
+
   /// Closed and consistently oriented: every directed edge has exactly one partner going the
   /// other way. That is what a slicer needs to see a solid.
   func testEveryShadeIsWatertight() {
     struct K: Hashable { let x: Int64, y: Int64, z: Int64 }
     func k(_ v: Vec3) -> K { K(x: Int64((v.x * 1e6).rounded()), y: Int64((v.y * 1e6).rounded()), z: Int64((v.z * 1e6).rounded())) }
     struct E: Hashable { let a: K, b: K }
-    for d in Self.allDesigns {
+    for d in Self.allDesigns + Self.styledDesigns {
       let m = d.build()
       var edges: [E: Int] = [:]
       var t = 0
@@ -45,7 +63,7 @@ final class MeshTests: XCTestCase {
   }
 
   func testNoFlatOrBrokenTriangles() {
-    for d in Self.allDesigns {
+    for d in Self.allDesigns + Self.styledDesigns {
       let m = d.build()
       var t = 0
       while t < m.triangles.count {

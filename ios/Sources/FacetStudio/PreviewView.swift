@@ -38,9 +38,12 @@ final class PreviewScene {
   private var shownBed: PrinterBed?
   private var shownDark: Bool?
   private var shownLook: String?
-  private var framedSpan = 0.0
   private var shownRecenter = 0
-  private var lastHeight = 0.0
+  /// Size the camera is framed for, and the distance it was framed at.
+  private var framedSpan = 0.0
+  private var homeDistance = 0.0
+  private var latest = (span: 0.0, height: 0.0)
+  private var reframe: Task<Void, Never>?
 
   init() {
     view.scene = scene
@@ -106,27 +109,16 @@ final class PreviewScene {
     let geoKey = d.geometryKey
     if geoKey != shownGeometry {
       shownGeometry = geoKey
-      shadeNode.geometry = Self.shadeGeometry(m)
-      edgeNode.geometry = Self.lineGeometry(m.featureEdges())
+      shadeNode.geometry = LampParts.shadeGeometry(m)
+      edgeNode.geometry = LampParts.lineGeometry(m.featureEdges())
       shownLook = nil
     }
 
     let look = "\(d.color.rawValue)-\(dark)-\(lampOn)"
     if look != shownLook {
       shownLook = look
-      let shade = SCNMaterial()
-      shade.lightingModel = .lambert
-      shade.diffuse.contents = UIColor(hex: d.color.hex(dark: dark))
-      shade.isDoubleSided = true
-      if lampOn {
-        // A lit shade glows a little, light filaments more than dark ones.
-        let c = d.color.hex(dark: dark)
-        let lum = (0.2126 * Double((c >> 16) & 0xFF) + 0.7152 * Double((c >> 8) & 0xFF) + 0.0722 * Double(c & 0xFF)) / 255
-        shade.emission.contents = UIColor(hex: 0xFFB347)
-        shade.emission.intensity = 0.03 + 0.14 * lum
-      }
-      shadeNode.geometry?.materials = [shade]
-
+      // A lit shade glows a little, light filaments more than dark ones.
+      shadeNode.geometry?.materials = [LampParts.shadeMaterial(d.color, dark: dark, glow: lampOn ? 0.18 : 0)]
       let edges = SCNMaterial()
       edges.lightingModel = .constant
       edges.diffuse.contents = UIColor(hex: d.color.edgeHex(dark: dark))
@@ -134,10 +126,15 @@ final class PreviewScene {
       edgeNode.geometry?.materials = [edges]
     }
 
-    let bulbKey = "\(d.bulb.rawValue)-\(d.socketSpec.top)-\(d.socketSpec.base)-\(d.socketSpec.drop)-\(lampOn)"
+    let warn = report.bulbProblem != nil
+    let s = d.socketSpec
+    let bulbKey = "\(d.bulb.rawValue)-\(s.top)-\(s.base)-\(s.drop)-\(lampOn)-\(warn)"
     if bulbKey != shownBulb {
       shownBulb = bulbKey
-      buildBulb(d.placedBulb, socket: d.socketSpec, lampOn: lampOn)
+      bulbNode.childNodes.forEach { $0.removeFromParentNode() }
+      bulbNode.addChildNode(LampParts.bulb(d.placedBulb, socket: s, lit: lampOn, warn: warn))
+      bulbLight.position = SCNVector3(0, 0, Float(LampParts.bulbCentre(d.placedBulb)))
+      bulbLight.light?.intensity = lampOn ? 1100 : 0
     }
 
     if report.bed != shownBed || dark != shownDark {
@@ -146,75 +143,51 @@ final class PreviewScene {
       buildBed(report.bed, dark: dark)
     }
 
-    // Reframe when the size changes a lot, the first time, or on the recenter button.
+    // The camera stays put while a slider moves, so the shade visibly grows or shrinks on the
+    // plate; a moment after it stops, the view glides to the new size (keeping the user's angle).
     let span = max(Double(d.diameter), m.height)
-    if framedSpan == 0 || abs(framedSpan - span) > 25 || recenter != shownRecenter {
+    latest = (span, m.height)
+    if framedSpan == 0 {
+      frame(animated: false, keepAngle: false)
+    } else if recenter != shownRecenter {
       shownRecenter = recenter
-      framedSpan = span
-      frame(span: span, height: m.height)
+      frame(animated: true, keepAngle: false)
+    } else if abs(framedSpan - span) > 0.12 * framedSpan {
+      reframe?.cancel()
+      reframe = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
+        self?.frame(animated: true, keepAngle: true)
+      }
     }
-    lastHeight = m.height
   }
 
-  private func frame(span: Double, height: Double) {
+  private func frame(animated: Bool, keepAngle: Bool) {
+    let (span, height) = latest
     let dist = span * 2.6
-    cameraNode.position = SCNVector3(Float(dist * 0.62), Float(height * 0.9 + dist * 0.35), Float(dist * 0.72))
     let target = SCNVector3(0, Float(height * 0.45), 0)
+    var pos = SCNVector3(Float(dist * 0.62), Float(height * 0.9 + dist * 0.35), Float(dist * 0.72))
+    let home = Double(simd_length(SIMD3(pos.x - target.x, pos.y - target.y, pos.z - target.z)))
+    if keepAngle && homeDistance > 0 {
+      let old = view.defaultCameraController.target
+      let c = cameraNode.position
+      let v = SIMD3(c.x - old.x, c.y - old.y, c.z - old.z)
+      let len = simd_length(v)
+      if len > 1 {
+        let zoom = Double(len) / homeDistance   // keeps the user's pinch
+        let u = v / len * Float(home * zoom)
+        pos = SCNVector3(target.x + u.x, target.y + u.y, target.z + u.z)
+      }
+    }
+    framedSpan = span
+    homeDistance = home
+    SCNTransaction.begin()
+    SCNTransaction.animationDuration = animated ? 0.55 : 0
+    SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    cameraNode.position = pos
     cameraNode.look(at: target)
+    SCNTransaction.commit()
     view.defaultCameraController.target = target
-  }
-
-  private static func shadeGeometry(_ m: ShadeModel) -> SCNGeometry {
-    let (pos, nor) = m.flatShaded()
-    let count = pos.count / 3
-    let vs = SCNGeometrySource(data: pos.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .vertex,
-                               vectorCount: count, usesFloatComponents: true, componentsPerVector: 3,
-                               bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
-    let ns = SCNGeometrySource(data: nor.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .normal,
-                               vectorCount: count, usesFloatComponents: true, componentsPerVector: 3,
-                               bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
-    let el = SCNGeometryElement(indices: (0..<UInt32(count)).map { $0 }, primitiveType: .triangles)
-    return SCNGeometry(sources: [vs, ns], elements: [el])
-  }
-
-  private static func lineGeometry(_ pts: [Vec3]) -> SCNGeometry {
-    let vs = SCNGeometrySource(vertices: pts.map { SCNVector3(Float($0.x), Float($0.y), Float($0.z)) })
-    let el = SCNGeometryElement(indices: (0..<UInt32(pts.count)).map { $0 }, primitiveType: .line)
-    return SCNGeometry(sources: [vs], elements: [el])
-  }
-
-  private func buildBulb(_ b: BulbSpec, socket: SocketSpec, lampOn: Bool) {
-    bulbNode.childNodes.forEach { $0.removeFromParentNode() }
-    let mat = SCNMaterial()
-    mat.lightingModel = .lambert
-    mat.diffuse.contents = UIColor(hex: 0xF6D79A)
-    mat.emission.contents = UIColor(hex: 0xE8A33D)
-    mat.emission.intensity = lampOn ? 0.55 : 0.12
-    mat.transparency = 0.55
-    mat.transparencyMode = .dualLayer
-
-    let plate = LampSpec.plate
-    let r = b.diameter / 2, rz = r * b.stretch, cz = plate + b.top - rz
-    let sphere = SCNSphere(radius: CGFloat(r))
-    sphere.segmentCount = 36
-    sphere.materials = [mat]
-    let glass = SCNNode(geometry: sphere)
-    glass.position = SCNVector3(0, 0, Float(cz))
-    glass.scale = SCNVector3(1, 1, Float(b.stretch))
-    bulbNode.addChildNode(glass)
-
-    let neckFrom = plate + socket.top
-    let neckH = max(4, cz - neckFrom)
-    let cone = SCNCone(topRadius: CGFloat(b.neck), bottomRadius: CGFloat(socket.base), height: CGFloat(neckH))
-    cone.radialSegmentCount = 32
-    cone.materials = [mat]
-    let neck = SCNNode(geometry: cone)
-    neck.eulerAngles.x = .pi / 2   // cone's Y (top = neck) becomes printer Z
-    neck.position = SCNVector3(0, 0, Float(neckFrom + neckH / 2))
-    bulbNode.addChildNode(neck)
-
-    bulbLight.position = SCNVector3(0, 0, Float(cz))
-    bulbLight.light?.intensity = lampOn ? 1100 : 0
   }
 
   /// Bed grid: lines every 20 mm across the bed, a little below z = 0 so the plate covers it.
@@ -227,7 +200,7 @@ final class PreviewScene {
     var y = -hy
     while y <= hy + 0.01 { pts.append(Vec3(-hx, y, z)); pts.append(Vec3(hx, y, z)); y += 20 }
     if abs(y - 20 - hy) > 0.01 { pts.append(Vec3(-hx, hy, z)); pts.append(Vec3(hx, hy, z)) }
-    let g = Self.lineGeometry(pts)
+    let g = LampParts.lineGeometry(pts)
     let mat = SCNMaterial()
     mat.lightingModel = .constant
     mat.diffuse.contents = UIColor(hex: dark ? 0xA8AFB7 : 0x4A525C)
@@ -237,27 +210,137 @@ final class PreviewScene {
   }
 }
 
-/// The preview pane: graph paper, the 3D view and its two buttons.
+/// The preview pane: the printer plate on graph paper or a room, and the buttons over it.
 struct PreviewPane: View {
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var scheme
+  @State private var hint = true
 
   var body: some View {
-    ZStack(alignment: .bottomTrailing) {
-      GraphPaper().ignoresSafeArea()
-      ShadePreview(report: app.lampReport, dark: scheme == .dark, lampOn: app.lampOn, recenter: app.recenter)
-      HStack(spacing: 10) {
-        Text("Drag to turn, pinch to zoom")
-          .font(.caption)
-          .foregroundStyle(Theme.muted)
-          .accessibilityHidden(true)
-        Spacer()
-        RoundButton(symbol: app.lampOn ? "lightbulb.fill" : "lightbulb",
-                    label: app.lampOn ? "Turn the bulb off" : "Turn the bulb on") { app.lampOn.toggle() }
-        RoundButton(symbol: "scope", label: "Reset the view") { app.recenter += 1 }
+    let report = app.lampReport
+    let inRoom = app.place != .printer
+    ZStack(alignment: .bottom) {
+      switch app.place {
+      case .printer:
+        GraphPaper().ignoresSafeArea()
+        ShadePreview(report: report, dark: scheme == .dark, lampOn: app.lampOn, recenter: app.recenter)
+      case .room(let room):
+        Theme.paper.ignoresSafeArea()
+        RoomPreview(room: room, report: report, lampOn: app.lampOn, recenter: app.recenter)
+      }
+
+      VStack(alignment: .leading, spacing: 8) {
+        if report.bulbProblem != nil { BulbBadge() }
+        if inRoom { RoomNote() }
+        if hint {
+          Text(inRoom ? "Drag to look around, pinch to zoom" : "Drag to turn, pinch to zoom")
+            .font(.caption)
+            .foregroundStyle(Theme.muted)
+            .transition(.opacity)
+            .accessibilityHidden(true)
+        }
+        HStack(spacing: 10) {
+          PlaceMenu()
+          Spacer(minLength: 0)
+          RoundButton(symbol: app.lampOn ? "lightbulb.fill" : "lightbulb",
+                      label: inRoom ? (app.lampOn ? "Lamp off, daylight" : "Lamp on, evening")
+                                    : (app.lampOn ? "Turn the bulb off" : "Turn the bulb on")) { app.lampOn.toggle() }
+          RoundButton(symbol: "scope", label: "Reset the view") { app.recenter += 1 }
+        }
       }
       .padding(12)
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
+    .task {
+      try? await Task.sleep(for: .seconds(6))
+      withAnimation(.easeOut(duration: 0.6)) { hint = false }
+    }
+  }
+}
+
+/// Printer plate or a room.
+private struct PlaceMenu: View {
+  @Environment(AppModel.self) private var app
+
+  var body: some View {
+    @Bindable var app = app
+    let (title, symbol): (String, String) = switch app.place {
+    case .printer: ("Printer plate", "printer")
+    case .room(let r): (r.label, r.symbol)
+    }
+    Menu {
+      Picker("Show the shade", selection: $app.place) {
+        Label("On the printer plate", systemImage: "printer").tag(PreviewPlace.printer)
+        ForEach(RoomKind.allCases) { r in
+          Label(r.label, systemImage: r.symbol).tag(PreviewPlace.room(r))
+        }
+      }
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: symbol)
+        Text(title).lineLimit(1)
+        Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold))
+      }
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(.primary)
+      .padding(.horizontal, 14)
+      .frame(minHeight: 44)
+      .background(.regularMaterial, in: Capsule())
+    }
+    .accessibilityLabel("Show the shade")
+    .accessibilityValue(title)
+    .accessibilityHint("On the printer plate or in a living room, kids' room, hallway or bedroom")
+  }
+}
+
+/// "Example only" under every room, with the full note behind ⓘ.
+private struct RoomNote: View {
+  var body: some View {
+    HStack(spacing: 2) {
+      Text(RoomKind.exampleShort)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 12)
+      InfoButton(title: "Example only", note: RoomKind.exampleNote)
+    }
+    .background(.regularMaterial, in: Capsule())
+  }
+}
+
+/// Shown over the preview while the bulb doesn't fit; tap for the ways to fix it.
+private struct BulbBadge: View {
+  @Environment(AppModel.self) private var app
+  @State private var open = false
+
+  var body: some View {
+    Button { open = true } label: {
+      Label("Bulb too big", systemImage: "exclamationmark.triangle.fill")
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Theme.warn)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .background(.regularMaterial, in: Capsule())
+    }
+    .buttonStyle(.plain)
+    .accessibilityHint("Shows ways to make the bulb fit")
+    .confirmationDialog("Bulb too big", isPresented: $open, titleVisibility: .visible) {
+      bulbFixButtons(app)
+      Button("Keep It", role: .cancel) {}
+    } message: {
+      Text(app.lampReport.bulbWarning ?? "")
+    }
+  }
+}
+
+/// "Make the shade Ø 186 mm" and "Use the G45 mini globe bulb", when they exist.
+@MainActor @ViewBuilder
+func bulbFixButtons(_ app: AppModel) -> some View {
+  let fixes = app.bulbFixes
+  if let size = fixes.size {
+    Button("Make the Shade Ø \(size) mm") { app.updateLamp { $0.diameter = size } }
+  }
+  if let bulb = fixes.bulb {
+    Button("Use the \(bulb.label) Bulb") { app.updateLamp { $0.bulb = bulb } }
   }
 }
 

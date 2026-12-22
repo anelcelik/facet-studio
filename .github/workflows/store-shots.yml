@@ -24,7 +24,7 @@ jobs:
     env:
       BUNDLE: com.anelcelik.FacetStudio
       # name:appearance, in App Store order (names from StoreScene.all)
-      SCENES: globe:dark egg:light barrel:dark facets:light details:light unlimited:dark
+      SCENES: living:dark globe:dark bedroom:light twist:light kids:light hallway:dark details:light unlimited:dark
 
     steps:
       - name: Checkout
