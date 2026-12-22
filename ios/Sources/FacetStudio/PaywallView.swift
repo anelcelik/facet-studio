@@ -36,7 +36,7 @@ struct PaywallView: View {
           Feature(symbol: "arrow.down.circle", title: "Unlimited STL downloads",
                   text: "Save to Files or share to Mail, Notes, AirDrop or your printer's app, as often as you like.")
           Feature(symbol: "square.stack.3d.up", title: "Every model",
-                  text: "Lamp shades today, and new models as they are added.")
+                  text: "Lamp shades, bowls, containers and boxes, and new models as they are added.")
           Feature(symbol: "printer", title: "Made for your printer",
                   text: "Closed, solid meshes sized to fit your own build plate.")
         }

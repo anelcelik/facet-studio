@@ -17,7 +17,29 @@ struct ShadePreview: UIViewRepresentable {
   func makeUIView(context: Context) -> SCNView { context.coordinator.view }
 
   func updateUIView(_ view: SCNView, context: Context) {
+    view.accessibilityLabel = "3D preview of the lamp shade and bulb on the printer bed. Drag to turn, pinch to zoom."
     context.coordinator.show(report: report, dark: dark, lampOn: lampOn, recenter: recenter)
+  }
+}
+
+/// A bowl, container or box (and its lid) on the printer bed.
+struct ModelPreview: UIViewRepresentable {
+  let report: ContainerReport
+  /// "bowl", "container" or "box", for VoiceOver.
+  let name: String
+  let color: ShadeColor
+  let dark: Bool
+  let recenter: Int
+
+  func makeCoordinator() -> PreviewScene { PreviewScene() }
+
+  func makeUIView(context: Context) -> SCNView { context.coordinator.view }
+
+  func updateUIView(_ view: SCNView, context: Context) {
+    view.accessibilityLabel = "3D preview of the \(name)" + (report.lid != nil ? " and its lid" : "")
+      + " on the printer bed. Drag to turn, pinch to zoom."
+    context.coordinator.show(model: report.plate, key: report.geometryKey, color: color, bed: report.bed, dark: dark,
+                             recenter: recenter)
   }
 }
 
@@ -56,7 +78,7 @@ final class PreviewScene {
     view.defaultCameraController.maximumVerticalAngle = 85
     view.defaultCameraController.minimumVerticalAngle = -20
     view.cameraControlConfiguration.allowsTranslation = false
-    view.accessibilityLabel = "3D preview of the lamp shade and bulb on the printer bed. Drag to turn, pinch to zoom."
+    view.accessibilityLabel = "3D preview on the printer bed. Drag to turn, pinch to zoom."
 
     printer.eulerAngles.x = -.pi / 2
     scene.rootNode.addChildNode(printer)
@@ -102,30 +124,48 @@ final class PreviewScene {
     printer.addChildNode(bulbLight)
   }
 
-  func show(report: LampShadeReport, dark: Bool, lampOn: Bool, recenter: Int) {
-    let d = report.design
-    let m = report.model
-
-    let geoKey = d.geometryKey
-    if geoKey != shownGeometry {
-      shownGeometry = geoKey
+  /// The mesh and its look (colour, dark mode, glow), rebuilt only when they change.
+  private func showMesh(_ m: ShadeModel, key: String, color: ShadeColor, dark: Bool, glow: Double) {
+    if key != shownGeometry {
+      shownGeometry = key
       shadeNode.geometry = LampParts.shadeGeometry(m)
       // Facet lines only for low-poly: on a smooth finish the shading shows the pattern.
       edgeNode.geometry = LampParts.lineGeometry(m.smooth ? [] : m.featureEdges())
       shownLook = nil
     }
-
-    let look = "\(d.color.rawValue)-\(dark)-\(lampOn)"
+    let look = "\(color.rawValue)-\(dark)-\(glow)"
     if look != shownLook {
       shownLook = look
-      // A lit shade glows a little, light filaments more than dark ones.
-      shadeNode.geometry?.materials = [LampParts.shadeMaterial(d.color, dark: dark, glow: lampOn ? 0.18 : 0)]
+      shadeNode.geometry?.materials = [LampParts.shadeMaterial(color, dark: dark, glow: glow)]
       let edges = SCNMaterial()
       edges.lightingModel = .constant
-      edges.diffuse.contents = UIColor(hex: d.color.edgeHex(dark: dark))
+      edges.diffuse.contents = UIColor(hex: color.edgeHex(dark: dark))
       edges.transparency = 0.7
       edgeNode.geometry?.materials = [edges]
     }
+  }
+
+  /// A bowl, container or box: no bulb.
+  func show(model m: ShadeModel, key: String, color: ShadeColor, bed: PrinterBed, dark: Bool, recenter: Int) {
+    showMesh(m, key: key, color: color, dark: dark, glow: 0)
+    if shownBulb != "none" {
+      shownBulb = "none"
+      bulbNode.childNodes.forEach { $0.removeFromParentNode() }
+      bulbLight.light?.intensity = 0
+    }
+    if bed != shownBed || dark != shownDark {
+      shownBed = bed
+      shownDark = dark
+      buildBed(bed, dark: dark)
+    }
+    follow(span: max(m.width, m.depth, m.height), height: m.height, recenter: recenter)
+  }
+
+  func show(report: LampShadeReport, dark: Bool, lampOn: Bool, recenter: Int) {
+    let d = report.design
+    let m = report.model
+    // A lit shade glows a little, light filaments more than dark ones.
+    showMesh(m, key: d.geometryKey, color: d.color, dark: dark, glow: lampOn ? 0.18 : 0)
 
     let warn = report.bulbProblem != nil
     let s = d.socketSpec
@@ -144,10 +184,13 @@ final class PreviewScene {
       buildBed(report.bed, dark: dark)
     }
 
-    // The camera stays put while a slider moves, so the shade visibly grows or shrinks on the
-    // plate; a moment after it stops, the view glides to the new size (keeping the user's angle).
-    let span = max(Double(d.diameter), m.height)
-    latest = (span, m.height)
+    follow(span: max(Double(d.diameter), m.height), height: m.height, recenter: recenter)
+  }
+
+  /// The camera stays put while a slider moves, so the model visibly grows or shrinks on the
+  /// plate; a moment after it stops, the view glides to the new size (keeping the user's angle).
+  private func follow(span: Double, height: Double, recenter: Int) {
+    latest = (span, height)
     if framedSpan == 0 {
       frame(animated: false, keepAngle: false)
     } else if recenter != shownRecenter {
@@ -218,33 +261,42 @@ struct PreviewPane: View {
   @State private var hint = true
 
   var body: some View {
-    let report = app.lampReport
-    let inRoom = app.place != .printer
+    let lamp = app.kind == .lampShade
+    let inRoom = lamp && app.place != .printer
     ZStack(alignment: .bottom) {
-      switch app.place {
-      case .printer:
+      if let container = app.containerReport {
         GraphPaper().ignoresSafeArea()
-        ShadePreview(report: report, dark: scheme == .dark, lampOn: app.lampOn, recenter: app.recenter)
-      case .room(let room):
-        Theme.paper.ignoresSafeArea()
-        RoomPreview(room: room, report: report, lampOn: app.lampOn, recenter: app.recenter)
+        ModelPreview(report: container, name: app.kind.title.lowercased(), color: app.currentColor, dark: scheme == .dark, recenter: app.recenter)
+      } else {
+        switch app.place {
+        case .printer:
+          GraphPaper().ignoresSafeArea()
+          ShadePreview(report: app.lampReport, dark: scheme == .dark, lampOn: app.lampOn, recenter: app.recenter)
+        case .room(let room):
+          Theme.paper.ignoresSafeArea()
+          RoomPreview(room: room, report: app.lampReport, lampOn: app.lampOn, recenter: app.recenter)
+        }
       }
 
       VStack(alignment: .leading, spacing: 8) {
-        if report.bulbProblem != nil { BulbBadge() }
+        if app.bulbProblem { BulbBadge() }
         if inRoom { RoomNote() }
         if hint {
-          Text(inRoom ? "Drag to look around, pinch to zoom" : "Drag to turn, pinch to zoom · pick a room below")
+          Text(inRoom ? "Drag to look around, pinch to zoom" : lamp ? "Drag to turn, pinch to zoom · pick a room below" : "Drag to turn, pinch to zoom")
             .font(.caption)
             .foregroundStyle(Theme.muted)
             .transition(.opacity)
             .accessibilityHidden(true)
         }
         HStack(spacing: 10) {
-          PlaceBar()
-          RoundButton(symbol: app.lampOn ? "lightbulb.fill" : "lightbulb",
-                      label: inRoom ? (app.lampOn ? "Lamp off, daylight" : "Lamp on, evening")
-                                    : (app.lampOn ? "Turn the bulb off" : "Turn the bulb on")) { app.lampOn.toggle() }
+          if lamp {
+            PlaceBar()
+            RoundButton(symbol: app.lampOn ? "lightbulb.fill" : "lightbulb",
+                        label: inRoom ? (app.lampOn ? "Lamp off, daylight" : "Lamp on, evening")
+                                      : (app.lampOn ? "Turn the bulb off" : "Turn the bulb on")) { app.lampOn.toggle() }
+          } else {
+            Spacer(minLength: 0)
+          }
           RoundButton(symbol: "scope", label: "Reset the view") { app.recenter += 1 }
         }
       }

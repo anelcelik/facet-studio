@@ -10,8 +10,21 @@ public struct StoreScene: Sendable, Equatable {
   public let sheet: Sheet
   public var place: PreviewPlace = .printer
   public var lampOn = true
+  /// Which model the screen shows; the bowl, container and box designs for those.
+  public var kind: ModelKind = .lampShade
+  public var vessel: Vessel? = nil
+  public var box: BoxDesign? = nil
 
   public static let all: [StoreScene] = [
+    StoreScene(name: "spiral", design: LampShade(shape: .egg, diameter: 180, wall: 1.8, bulb: .a60, color: .white,
+                                                finish: .spiral, grooves: 18, depth: 4, spin: 90), sheet: .none),
+    StoreScene(name: "bowl", design: .standard, sheet: .none, kind: .bowl,
+               vessel: Vessel(kind: .bowl, shape: .wide, diameter: 190, height: 80, color: .green, finish: .fluted, grooves: 24, depth: 4)),
+    StoreScene(name: "container", design: .standard, sheet: .none, kind: .container,
+               vessel: Vessel(kind: .container, shape: .barrel, diameter: 100, height: 120, lid: true, stackable: true,
+                              color: .orange, poly: 4, twist: 30)),
+    StoreScene(name: "box", design: .standard, sheet: .none, kind: .box,
+               box: BoxDesign(width: 140, depth: 90, height: 60, corner: 10, lid: true, stackable: true, color: .blue)),
     StoreScene(name: "globe", design: LampShade(shape: .globe, diameter: 180, poly: 3, wall: 1.8, bulb: .a60, color: .natural), sheet: .none),
     StoreScene(name: "living", design: LampShade(shape: .bell, diameter: 210, poly: 3, wall: 1.8, bulb: .a60, color: .white), sheet: .none,
                place: .room(.living), lampOn: true),

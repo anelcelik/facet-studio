@@ -13,8 +13,14 @@ final class AppModel {
   static let supportURL = URL(string: "https://celikovic.xyz/facet-studio/support.html")!
   static let contactEmail = "info@celikovic.xyz"
 
-  var kind: ModelKind = .lampShade
+  /// The model being designed; reopens on the last one.
+  var kind: ModelKind = .lampShade {
+    didSet { if scene == nil && kind != oldValue { Saved.save(kind, key: "kind"); status = nil } }
+  }
   private(set) var lamp: LampShade
+  private(set) var bowl: Vessel
+  private(set) var container: Vessel
+  private(set) var box: BoxDesign
   private(set) var bed: PrinterBed
   /// nil: no price entered ("enter a price").
   private(set) var pricePerKg: Double?
@@ -45,6 +51,10 @@ final class AppModel {
   var clock = Date()
 
   @ObservationIgnored private var reportCache: LampShadeReport?
+  /// The design a cached bowl, container or box report belongs to.
+  private enum DesignKey: Equatable { case vessel(Vessel), box(BoxDesign) }
+  @ObservationIgnored private var containerCache: (key: DesignKey, bed: PrinterBed, report: ContainerReport)?
+  @ObservationIgnored private var sizeCache: (design: Vessel, bed: PrinterBed, range: ClosedRange<Int>)?
   @ObservationIgnored private var fixCache: (lamp: LampShade, bed: PrinterBed, fixes: BulbFixes)?
 
   init(scene: StoreScene?) {
@@ -52,6 +62,10 @@ final class AppModel {
     currencyCode = Locale.current.currency?.identifier ?? "USD"
     if let scene {
       lamp = scene.design
+      bowl = scene.kind == .bowl ? scene.vessel ?? .standard(.bowl) : .standard(.bowl)
+      container = scene.kind == .container ? scene.vessel ?? .standard(.container) : .standard(.container)
+      box = scene.box ?? .standard
+      kind = scene.kind
       bed = .standard
       pricePerKg = Filament.defaultPerKg(currency: currencyCode)
       allowance = FreeAllowance()
@@ -67,6 +81,10 @@ final class AppModel {
       let savedBed = (stored ?? .standard).clamped()
       bed = savedBed
       lamp = (Saved.load(LampShade.self, key: "lampShade") ?? .standard).clamped(to: savedBed)
+      bowl = (Saved.load(Vessel.self, key: "bowl") ?? .standard(.bowl)).clamped(to: savedBed)
+      container = (Saved.load(Vessel.self, key: "container") ?? .standard(.container)).clamped(to: savedBed)
+      box = (Saved.load(BoxDesign.self, key: "box") ?? .standard).clamped(to: savedBed)
+      kind = Saved.load(ModelKind.self, key: "kind") ?? .lampShade
       pricePerKg = Saved.load(Double?.self, key: "pricePerKg") ?? Filament.defaultPerKg(currency: currencyCode)
       allowance = Keychain.load(FreeAllowance.self, account: "freeAllowance") ?? FreeAllowance()
       rating = Saved.load(RatingRule.self, key: "rating") ?? RatingRule()
@@ -87,6 +105,76 @@ final class AppModel {
     return r
   }
 
+  func vessel(_ k: VesselKind) -> Vessel { k == .bowl ? bowl : container }
+
+  func updateVessel(_ k: VesselKind, _ change: (inout Vessel) -> Void) {
+    var d = vessel(k)
+    change(&d)
+    d.kind = k
+    d = d.clamped(to: bed)
+    guard d != vessel(k) else { return }
+    if k == .bowl { bowl = d } else { container = d }
+    status = nil
+    if scene == nil { Saved.save(d, key: k.rawValue) }
+  }
+
+  func updateBox(_ change: (inout BoxDesign) -> Void) {
+    var d = box
+    change(&d)
+    d = d.clamped(to: bed)
+    guard d != box else { return }
+    box = d
+    status = nil
+    if scene == nil { Saved.save(box, key: "box") }
+  }
+
+  /// The bowl, container or box report (nil for the lamp shade), worked out once per change.
+  var containerReport: ContainerReport? {
+    let b = bed
+    let key: DesignKey
+    switch kind {
+    case .lampShade: return nil
+    case .bowl: key = .vessel(bowl)
+    case .container: key = .vessel(container)
+    case .box: key = .box(box)
+    }
+    if let c = containerCache, c.key == key, c.bed == b { return c.report }
+    let r: ContainerReport = switch key {
+    case .box(let d): ContainerReport(box: d, bed: b)
+    case .vessel(let d): ContainerReport(vessel: d, bed: b)
+    }
+    containerCache = (key, b, r)
+    return r
+  }
+
+  /// The Size slider's range for a bowl or container (the same whatever its size, colour, lid
+  /// or stacking, so dragging Size doesn't work it out again).
+  func sizeRange(_ v: Vessel) -> ClosedRange<Int> {
+    var k = v
+    k.diameter = 0
+    k.color = .natural
+    k.lid = false
+    k.stackable = false
+    let b = bed
+    if let c = sizeCache, c.design == k, c.bed == b { return c.range }
+    let r = v.sizeRange(for: b)
+    sizeCache = (k, b, r)
+    return r
+  }
+
+  /// Preview colour of the current model.
+  var currentColor: ShadeColor {
+    switch kind {
+    case .lampShade: lamp.color
+    case .bowl: bowl.color
+    case .container: container.color
+    case .box: box.color
+    }
+  }
+
+  /// The lamp shade's bulb doesn't fit (asks before downloading).
+  var bulbProblem: Bool { kind == .lampShade && lampReport.bulbProblem != nil }
+
   func updateLamp(_ change: (inout LampShade) -> Void) {
     var d = lamp
     change(&d)
@@ -101,22 +189,45 @@ final class AppModel {
   /// stay. If the bulb no longer fits, the shade grows until it does (when the plate allows).
   func surprise() {
     surprises += 1
+    switch kind {
+    case .lampShade: surpriseLamp()
+    case .bowl, .container:
+      let k: VesselKind = kind == .bowl ? .bowl : .container
+      updateVessel(k) { d in
+        d.shape = VesselShape.shapes(for: k).filter { $0 != d.shape }.randomElement() ?? d.shape
+        Self.randomStyle(&d)
+        d.color = ShadeColor.allCases.filter { $0 != d.color }.randomElement() ?? d.color
+      }
+    case .box:
+      updateBox { d in
+        d.corner = [2, 5, 8, 12, 20].randomElement()!
+        d.color = ShadeColor.allCases.filter { $0 != d.color }.randomElement() ?? d.color
+      }
+    }
+  }
+
+  /// Half the time low-poly with random facets, otherwise a smooth finish, with settings that
+  /// print without supports.
+  static func randomStyle<S: StyleSettings>(_ d: inout S) {
+    d.poly = Int.random(in: 1...Level.all.count)
+    d.twist = Bool.random() ? 0 : Int.random(in: 2...12) * 5
+    d.pattern = Int.random(in: 0..<3) == 0 ? .panels : .diamonds
+    d.ribs = Int.random(in: 0..<4) == 0 ? Int.random(in: 3...8) * 2 : 0
+    d.waves = Int.random(in: 0..<5) == 0 ? Int.random(in: 4...10) : 0
+    d.crystal = Int.random(in: 0..<4) == 0 ? Int.random(in: 4...12) * 5 : 0
+    d.seed = Int.random(in: 1...999_999)
+    d.finish = Bool.random() ? .lowPoly : [Finish.smooth, .fluted, .spiral, .ripple, .knurled].randomElement()!
+    d.grooves = Int.random(in: 12...28)
+    d.depth = Int.random(in: 2...5)
+    d.ripples = Int.random(in: 2...6)
+    d.spin = Int.random(in: 2...8) * 15
+  }
+
+  private func surpriseLamp() {
     updateLamp { d in
       d.shape = ShadeShape.allCases.filter { $0 != d.shape }.randomElement() ?? d.shape
-      d.poly = Int.random(in: 1...Level.all.count)
-      d.twist = Bool.random() ? 0 : Int.random(in: 2...12) * 5
+      Self.randomStyle(&d)
       d.stretch = Int.random(in: 17...26) * 5
-      d.pattern = Int.random(in: 0..<3) == 0 ? .panels : .diamonds
-      d.ribs = Int.random(in: 0..<4) == 0 ? Int.random(in: 3...8) * 2 : 0
-      d.waves = Int.random(in: 0..<5) == 0 ? Int.random(in: 4...10) : 0
-      d.crystal = Int.random(in: 0..<4) == 0 ? Int.random(in: 4...12) * 5 : 0
-      d.seed = Int.random(in: 1...999_999)
-      // Half the time a smooth finish, with settings that print without supports.
-      d.finish = Bool.random() ? .lowPoly : [Finish.smooth, .fluted, .spiral, .ripple, .knurled].randomElement()!
-      d.grooves = Int.random(in: 12...28)
-      d.depth = Int.random(in: 2...5)
-      d.ripples = Int.random(in: 2...6)
-      d.spin = Int.random(in: 2...8) * 15
       d.color = ShadeColor.allCases.filter { $0 != d.color }.randomElement() ?? d.color
     }
     if lampReport.bulbProblem != nil, let size = bulbFixes.size {
@@ -151,9 +262,15 @@ final class AppModel {
   func setBed(_ b: PrinterBed) {
     bed = b.clamped()
     lamp = lamp.clamped(to: bed)
+    bowl = bowl.clamped(to: bed)
+    container = container.clamped(to: bed)
+    box = box.clamped(to: bed)
     if scene == nil {
       Saved.save(bed, key: "bed")
       Saved.save(lamp, key: "lampShade")
+      Saved.save(bowl, key: "bowl")
+      Saved.save(container, key: "container")
+      Saved.save(box, key: "box")
     }
   }
 
@@ -193,7 +310,7 @@ final class AppModel {
     case locked(nextFree: Date)
   }
 
-  var currentKey: String { lamp.geometryKey }
+  var currentKey: String { containerReport?.geometryKey ?? lamp.geometryKey }
 
   var downloadState: DownloadState {
     if subscription.isActive { return .unlimited }
@@ -204,7 +321,7 @@ final class AppModel {
     }
   }
 
-  var fileName: String { lamp.fileBase + ".stl" }
+  var fileName: String { (containerReport?.fileBase ?? lamp.fileBase) + ".stl" }
 
   /// Writes the STL for the current design to a temporary file for Save to Files / Share.
   func makeFile() throws -> URL {
@@ -212,7 +329,8 @@ final class AppModel {
     try? FileManager.default.removeItem(at: dir)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let url = dir.appendingPathComponent(fileName)
-    try lampReport.model.stlData().write(to: url, options: .atomic)
+    let model = containerReport?.plate ?? lampReport.model
+    try model.stlData(header: "Facet Studio \(kind.title.lowercased())").write(to: url, options: .atomic)
     return url
   }
 

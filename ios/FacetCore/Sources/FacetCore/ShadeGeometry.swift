@@ -27,6 +27,9 @@ public struct ShadeModel: Sendable {
   public let innerProfile: [(r: Double, z: Double)]
   /// Finely meshed (not low-poly): draw it with smooth shading and no facet lines.
   public let smooth: Bool
+  /// The outer top ring (a lid follows it) and every inner ring (capacity).
+  var outerTop: [Vec3] = []
+  var innerRings: [[Vec3]] = []
 
   public var triangleCount: Int { triangles.count / 3 }
 }
@@ -38,70 +41,44 @@ public struct ShadeModel: Sendable {
 public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Double, hole: Double,
                        style: ShadeStyle = .plain) -> ShadeModel {
   let (S, N) = style.grid(poly: poly)
-  let plate = LampSpec.plate
   let (prof, inner) = outlines(shape: shape, diameter: diameter, rows: N, wall: wall, style: style)
-  var tris: [Vec3] = []
-  tris.reserveCapacity((4 * S * N + 2 * S + 2 * (S + LampSpec.holeSegments) + 2 * LampSpec.holeSegments) * 3)
+  return buildShell(prof: prof, inner: inner, sides: S, wall: wall, style: style, R: diameter / 2,
+                    bottom: .hole(hole), plate: LampSpec.plate)
+}
 
-  // Keeps every triangle facing away from the solid: `ref` points outwards.
-  func add(_ a: Vec3, _ b: Vec3, _ c: Vec3, _ ref: Vec3) {
+/// The bottom of a shell: the lamp shade's plate with a socket hole, or a closed floor.
+public enum ShellBottom: Sendable, Equatable {
+  case hole(Double)
+  case solid
+}
+
+/// Keeps every triangle facing away from the solid: `ref` points outwards.
+struct MeshBuilder {
+  var tris: [Vec3] = []
+  mutating func add(_ a: Vec3, _ b: Vec3, _ c: Vec3, _ ref: Vec3) {
     let n = cross(b - a, c - a)
     if dot(n, ref) < 0 { tris.append(a); tris.append(c); tris.append(b) } else { tris.append(a); tris.append(b); tris.append(c) }
   }
-  func centroid(_ a: Vec3, _ b: Vec3, _ c: Vec3) -> Vec3 { (a + b + c) / 3 }
-  func outward(_ p: Vec3) -> Vec3 { Vec3(p.x, p.y, 0) }
-  func inward(_ p: Vec3) -> Vec3 { Vec3(-p.x, -p.y, 0) }
+  static func centroid(_ a: Vec3, _ b: Vec3, _ c: Vec3) -> Vec3 { (a + b + c) / 3 }
 
-  let (O, I) = shellRings(prof: prof, inner: inner, sides: S, wall: wall, style: style, R: diameter / 2)
-  let n = O[0].count  // corners per ring: S, or 2S with ribs
-
-  func strip(_ A: [Vec3], _ B: [Vec3], _ parity: Int, outer: Bool) {
+  /// Ring `A` to the ring of the same size `B` beside it, quad by quad.
+  mutating func band(_ A: [Vec3], _ B: [Vec3], _ ref: (Vec3) -> Vec3) {
+    let n = A.count
     for j in 0..<n {
       let a0 = A[j], a1 = A[(j + 1) % n], b0 = B[j], b1 = B[(j + 1) % n]
-      let ref = outer ? outward : inward
-      if parity == 0 {
-        add(a0, a1, b0, ref(centroid(a0, a1, b0)))
-        add(b0, a1, b1, ref(centroid(b0, a1, b1)))
-      } else {
-        add(a0, a1, b1, ref(centroid(a0, a1, b1)))
-        add(a0, b1, b0, ref(centroid(a0, b1, b0)))
-      }
+      add(a0, a1, b1, ref(Self.centroid(a0, a1, b1)))
+      add(a0, b1, b0, ref(Self.centroid(a0, b1, b0)))
     }
-  }
-  for i in 0..<N {
-    strip(O[i], O[i + 1], i % 2, outer: true)
-    strip(I[i], I[i + 1], i % 2, outer: false)
-  }
-  let up = Vec3(0, 0, 1), down = Vec3(0, 0, -1)
-  for j in 0..<n {
-    let o0 = O[N][j], o1 = O[N][(j + 1) % n], i0 = I[N][j], i1 = I[N][(j + 1) % n]
-    add(o0, o1, i1, up)
-    add(o0, i1, i0, up)
   }
 
-  // Bottom plate with the socket hole.
-  let h = hole / 2, segs = LampSpec.holeSegments
-  var c0: [Vec3] = [], cT: [Vec3] = []
-  for m in 0..<segs {
-    let a = 2 * Double.pi * Double(m) / Double(segs)
-    c0.append(Vec3(h * cos(a), h * sin(a), 0))
-    cT.append(Vec3(h * cos(a), h * sin(a), plate))
+  /// A flat ring (star-shaped around the axis, corners in order of angle) filled to its centre.
+  mutating func fan(_ A: [Vec3], _ ref: Vec3) {
+    let c = Vec3(0, 0, A[0].z)
+    for j in 0..<A.count { add(c, A[j], A[(j + 1) % A.count], ref) }
   }
-  func zipLoops(_ A: [Vec3], _ B: [Vec3], _ ref: Vec3) {
-    let na = A.count, nb = B.count
-    var i = 0, j = 0
-    func d2(_ p: Vec3, _ q: Vec3) -> Double { (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) }
-    while i < na || j < nb {
-      // Stitch with the shorter diagonal so no triangle folds into the hole.
-      let advA = j >= nb || (i < na && d2(A[(i + 1) % na], B[j % nb]) <= d2(A[i % na], B[(j + 1) % nb]))
-      if advA { add(A[i % na], A[(i + 1) % na], B[j % nb], ref); i += 1 }
-      else { add(A[i % na], B[(j + 1) % nb], B[j % nb], ref); j += 1 }
-    }
-  }
-  // Both loops start at angle 0 and are evenly spaced. With ribs the bottom ring has extra
-  // corners on its flats; next to a small hole the shorter-diagonal rule can then run round
-  // the hole and fold the plate, so ribbed rings are joined in order of angle instead.
-  func zipByAngle(_ A: [Vec3], _ B: [Vec3], _ ref: Vec3) {
+
+  /// Both loops start at angle 0, corners in order of angle; joined in that order.
+  mutating func zipByAngle(_ A: [Vec3], _ B: [Vec3], _ ref: Vec3) {
     let na = A.count, nb = B.count
     var i = 0, j = 0
     while i < na || j < nb {
@@ -112,42 +89,73 @@ public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Dou
       }
     }
   }
-  if style.finish == .lowPoly && n == S {
-    zipLoops(O[0], c0, down)
-    zipLoops(I[0], cT, up)
-  } else if style.finish != .lowPoly {
-    // A pressed ring can zigzag hard next to the hole. Its corners sit on evenly spaced rays,
-    // so step in to a plain circle along those rays first (a wedge between two rays can't
-    // fold), then join the circle to the hole.
-    func wedgesToCircle(_ A: [Vec3], _ ref: Vec3) -> [Vec3] {
-      let rmin = A.map { ($0.x * $0.x + $0.y * $0.y).squareRoot() }.min() ?? h
-      let rc = h + (rmin - h) * 0.5
-      let C = A.map { p -> Vec3 in
-        let l = (p.x * p.x + p.y * p.y).squareRoot()
-        return Vec3(p.x / l * rc, p.y / l * rc, p.z)
-      }
-      for j in 0..<A.count {
-        let k = (j + 1) % A.count
-        add(A[j], A[k], C[k], ref)
-        add(A[j], C[k], C[j], ref)
-      }
-      return C
+
+  /// Two flat loops around the axis (corners in order of angle, any starting angle), joined
+  /// by the real angles of their edges' middles: each corner fans to the points of the other
+  /// loop nearest to it (up to halfway along its sides), which it can see when the loops keep
+  /// their distance (see `ringToCircle`). Uneven corners (crystal) still pair up.
+  mutating func zipAngles(_ A: [Vec3], _ B: [Vec3], _ ref: Vec3) {
+    let twoPi = 2 * Double.pi
+    let a0 = atan2(A[0].y, A[0].x)
+    func rel(_ p: Vec3) -> Double {
+      var t = atan2(p.y, p.x) - a0
+      while t < 0 { t += twoPi }
+      while t >= twoPi { t -= twoPi }
+      return t
     }
-    zipByAngle(wedgesToCircle(O[0], down), c0, down)
-    zipByAngle(wedgesToCircle(I[0], up), cT, up)
-  } else {
-    zipByAngle(O[0], c0, down)
-    zipByAngle(I[0], cT, up)
-  }
-  for m in 0..<segs {
-    let a = c0[m], b = c0[(m + 1) % segs], c = cT[(m + 1) % segs], d = cT[m]
-    add(a, b, c, inward(centroid(a, b, c)))
-    add(a, c, d, inward(centroid(a, c, d)))
+    let start = B.indices.min { rel(B[$0]) < rel(B[$1]) }!
+    let Bs = Array(B[start...] + B[..<start])
+    let na = A.count, nb = Bs.count
+    let ta = A.map(rel) + [twoPi], tb = Bs.map(rel) + [rel(Bs[0]) + twoPi]
+    var i = 0, j = 0
+    while i < na || j < nb {
+      if i < na && (j >= nb || ta[i] + ta[i + 1] <= tb[j] + tb[j + 1]) {
+        add(A[i], A[(i + 1) % na], Bs[j % nb], ref); i += 1
+      } else {
+        add(A[i % na], Bs[(j + 1) % nb], Bs[j % nb], ref); j += 1
+      }
+    }
   }
 
-  // Figures.
+  /// A flat ring that may zigzag, joined to the circle `circle` (radius `r`) inside it: first
+  /// along the ring's own rays to a plain polygon (a wedge between two rays can't fold), whose
+  /// flats stay outside the circle even at the widest gap between corners, then that polygon
+  /// to the circle by angle.
+  mutating func ringToCircle(_ A: [Vec3], _ circle: [Vec3], r: Double, _ ref: Vec3) {
+    let rmin = A.map { ($0.x * $0.x + $0.y * $0.y).squareRoot() }.min() ?? r
+    var gap = 0.0
+    for j in A.indices {
+      let p = A[j], q = A[(j + 1) % A.count]
+      var d = atan2(q.y, q.x) - atan2(p.y, p.x)
+      while d < 0 { d += 2 * Double.pi }
+      gap = max(gap, d)
+    }
+    let need = r / cos(min(gap, 3) / 2)  // the polygon's flats reach the circle at this radius
+    let rc = need < rmin ? (need + rmin) / 2 : rmin * 0.999
+    let C = A.map { p -> Vec3 in
+      let l = (p.x * p.x + p.y * p.y).squareRoot()
+      return Vec3(p.x / l * rc, p.y / l * rc, p.z)
+    }
+    for j in 0..<A.count {
+      let k = (j + 1) % A.count
+      add(A[j], A[k], C[k], ref)
+      add(A[j], C[k], C[j], ref)
+    }
+    zipAngles(C, circle, ref)
+  }
+
+  static func circle(_ r: Double, _ z: Double, _ n: Int, start: Double = 0) -> [Vec3] {
+    (0..<n).map { m in
+      let a = start + 2 * Double.pi * Double(m) / Double(n)
+      return Vec3(r * cos(a), r * sin(a), z)
+    }
+  }
+}
+
+/// Size, volume and steepest overhang of a finished triangle list.
+func meshFigures(_ tris: [Vec3]) -> (width: Double, depth: Double, height: Double, volume: Double, overhang: Double) {
   var minX = Double.infinity, maxX = -Double.infinity, minY = Double.infinity, maxY = -Double.infinity
-  var maxZ = 0.0, vol = 0.0, over = 0.0
+  var maxZ = 0.0, vol = 0.0, down = 0.0  // steepest downward face as -nz/|n| (one asin at the end)
   for v in tris {
     minX = min(minX, v.x); maxX = max(maxX, v.x)
     minY = min(minY, v.y); maxY = max(maxY, v.y)
@@ -161,15 +169,103 @@ public func buildShade(shape: ShadeShape, diameter: Double, poly: Int, wall: Dou
     if a.z < 0.01 && b.z < 0.01 && c.z < 0.01 { continue }  // face on the bed
     let n = cross(b - a, c - a)
     let l = (n.x * n.x + n.y * n.y + n.z * n.z).squareRoot()
-    if l > 0 && n.z < 0 { over = max(over, asin(min(1, -n.z / l)) * 180 / Double.pi) }
+    if l > 0 && n.z < 0 { down = max(down, -n.z / l) }
   }
+  return (maxX - minX, maxY - minY, maxZ, vol, asin(min(1, down)) * 180 / Double.pi)
+}
+
+/// An outer and an inner shell from their outlines, a flat top rim, and the bottom: the lamp
+/// shade's plate with its socket hole, or a closed floor `plate` mm thick. `pressFrom`: the
+/// smooth finishes' pattern starts at this height (below it, a stacking foot stays plain);
+/// `firstRow`: low-poly rings below it are plain base rings.
+func buildShell(prof: [(r: Double, z: Double)], inner: [(r: Double, z: Double)], sides S: Int, wall: Double,
+                style: ShadeStyle, R: Double, bottom: ShellBottom, plate: Double,
+                pressFrom: Double = 0, firstRow: Int = 0) -> ShadeModel {
+  let N = prof.count - 1
+  var mb = MeshBuilder()
+  mb.tris.reserveCapacity((4 * S * N + 6 * S + 4 * LampSpec.holeSegments) * 3)
+  func outward(_ p: Vec3) -> Vec3 { Vec3(p.x, p.y, 0) }
+  func inward(_ p: Vec3) -> Vec3 { Vec3(-p.x, -p.y, 0) }
+
+  let (O, I) = shellRings(prof: prof, inner: inner, sides: S, wall: wall, style: style, R: R,
+                          pressFrom: pressFrom, firstRow: firstRow)
+  let n = O[0].count  // corners per ring: S, or 2S with ribs
+
+  func strip(_ A: [Vec3], _ B: [Vec3], _ parity: Int, outer: Bool) {
+    for j in 0..<n {
+      let a0 = A[j], a1 = A[(j + 1) % n], b0 = B[j], b1 = B[(j + 1) % n]
+      let ref = outer ? outward : inward
+      if parity == 0 {
+        mb.add(a0, a1, b0, ref(MeshBuilder.centroid(a0, a1, b0)))
+        mb.add(b0, a1, b1, ref(MeshBuilder.centroid(b0, a1, b1)))
+      } else {
+        mb.add(a0, a1, b1, ref(MeshBuilder.centroid(a0, a1, b1)))
+        mb.add(a0, b1, b0, ref(MeshBuilder.centroid(a0, b1, b0)))
+      }
+    }
+  }
+  for i in 0..<N {
+    let parity = max(0, i - firstRow) % 2
+    strip(O[i], O[i + 1], parity, outer: true)
+    strip(I[i], I[i + 1], parity, outer: false)
+  }
+  let up = Vec3(0, 0, 1), down = Vec3(0, 0, -1)
+  for j in 0..<n {
+    let o0 = O[N][j], o1 = O[N][(j + 1) % n], i0 = I[N][j], i1 = I[N][(j + 1) % n]
+    mb.add(o0, o1, i1, up)
+    mb.add(o0, i1, i0, up)
+  }
+
+  switch bottom {
+  case .solid:
+    // Closed floor: both rings are star-shaped around the axis, so a fan fills them.
+    mb.fan(O[0], down)
+    mb.fan(I[0], up)
+  case .hole(let hole):
+    // Bottom plate with the socket hole.
+    let h = hole / 2, segs = LampSpec.holeSegments
+    let c0 = MeshBuilder.circle(h, 0, segs), cT = MeshBuilder.circle(h, plate, segs)
+    func zipLoops(_ A: [Vec3], _ B: [Vec3], _ ref: Vec3) {
+      let na = A.count, nb = B.count
+      var i = 0, j = 0
+      func d2(_ p: Vec3, _ q: Vec3) -> Double { (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) }
+      while i < na || j < nb {
+        // Stitch with the shorter diagonal so no triangle folds into the hole.
+        let advA = j >= nb || (i < na && d2(A[(i + 1) % na], B[j % nb]) <= d2(A[i % na], B[(j + 1) % nb]))
+        if advA { mb.add(A[i % na], A[(i + 1) % na], B[j % nb], ref); i += 1 }
+        else { mb.add(A[i % na], B[(j + 1) % nb], B[j % nb], ref); j += 1 }
+      }
+    }
+    if style.finish == .lowPoly && n == S {
+      zipLoops(O[0], c0, down)
+      zipLoops(I[0], cT, up)
+    } else if style.finish != .lowPoly {
+      // A pressed ring can zigzag hard next to the hole: step to a circle along its rays first.
+      mb.ringToCircle(O[0], c0, r: h, down)
+      mb.ringToCircle(I[0], cT, r: h, up)
+    } else {
+      // With ribs the bottom ring has extra corners on its flats; next to a small hole the
+      // shorter-diagonal rule can then run round the hole and fold the plate, so ribbed rings
+      // are joined in order of angle instead.
+      mb.zipByAngle(O[0], c0, down)
+      mb.zipByAngle(I[0], cT, up)
+    }
+    for m in 0..<segs {
+      let a = c0[m], b = c0[(m + 1) % segs], c = cT[(m + 1) % segs], d = cT[m]
+      mb.add(a, b, c, inward(MeshBuilder.centroid(a, b, c)))
+      mb.add(a, c, d, inward(MeshBuilder.centroid(a, c, d)))
+    }
+  }
+
+  let f = meshFigures(mb.tris)
   // For a plain ring the inner radius is the flats, r·cos(π/S), as on the web page.
   return ShadeModel(
-    triangles: tris, sides: S, rows: N, volume: vol, overhang: over,
-    width: maxX - minX, depth: maxY - minY, height: maxZ,
+    triangles: mb.tris, sides: S, rows: N, volume: f.volume, overhang: f.overhang,
+    width: f.width, depth: f.depth, height: f.height,
     topOpening: 2 * inRadius(I[N]),
     innerProfile: (0...N).map { (r: inRadius(I[$0]), z: inner[$0].z) },
-    smooth: style.finish != .lowPoly
+    smooth: style.finish != .lowPoly,
+    outerTop: O[N], innerRings: I
   )
 }
 
@@ -228,19 +324,30 @@ func profileAt(_ prof: [(r: Double, z: Double)], _ sl: [Double], _ z: Double) ->
 /// how steep the surface is there (pattern and outline), so the wall stays `wall` thick
 /// square to the surface and never crosses the outer one.
 func shellRings(prof: [(r: Double, z: Double)], inner: [(r: Double, z: Double)], sides S: Int, wall: Double,
-                style: ShadeStyle, R: Double, innerOnly: Bool = false) -> (outer: [[Vec3]], inner: [[Vec3]]) {
+                style: ShadeStyle, R: Double, innerOnly: Bool = false, pressFrom: Double = 0,
+                firstRow: Int = 0, part: RingPart = .all) -> (outer: [[Vec3]], inner: [[Vec3]]) {
   let N = prof.count - 1
+  let skipOuter = innerOnly || part == .rimInner
+  let innerIndices: [Int] = part == .outer ? [] : part == .rimInner ? [inner.count - 1] : Array(inner.indices)
   if style.finish == .lowPoly {
-    let O = innerOnly ? [] : (0...N).map { ringPoints(prof[$0].r, prof[$0].z, outer: prof[$0].r, row: $0, rows: N, sides: S, style: style) }
-    let I = inner.indices.map { ringPoints(inner[$0].r, inner[$0].z, outer: prof[$0].r, row: $0, rows: N, sides: S, style: style) }
+    // Rings below `firstRow` (a stacking foot) are plain base rings, like row 0.
+    func row(_ i: Int) -> Int { max(0, i - firstRow) }
+    let rows = N - firstRow
+    let O = skipOuter ? [] : (0...N).map { ringPoints(prof[$0].r, prof[$0].z, outer: prof[$0].r, row: row($0), rows: rows, sides: S, style: style) }
+    let I = innerIndices.map { ringPoints(inner[$0].r, inner[$0].z, outer: prof[$0].r, row: row($0), rows: rows, sides: S, style: style) }
     return (O, I)
   }
-  let top = prof[N].z, hr = top / R, sl = slopes(prof)
+  let top = prof[N].z, hr = (top - pressFrom) / R, sl = slopes(prof)
   func ring(_ z: Double, _ w: Double) -> [Vec3] {
     let (ro, s) = profileAt(prof, sl, z)
-    let u = min(1, max(0, z / top))
+    let u = min(1, max(0, (z - pressFrom) / (top - pressFrom)))
+    let plain = z < pressFrom - 1e-9
     return (0..<S).map { j in
       let th = 2 * Double.pi * Double(j) / Double(S)
+      if plain {
+        let r = ro - w * (1 + s * s).squareRoot()
+        return Vec3(r * cos(th), r * sin(th), z)
+      }
       let d = style.press(th, u, heightRatio: hr)
       var r = ro * (1 - d)
       if w > 0 {
@@ -248,16 +355,20 @@ func shellRings(prof: [(r: Double, z: Double)], inner: [(r: Double, z: Double)],
         let dth = (style.press(th + e, u, heightRatio: hr) - style.press(th - e, u, heightRatio: hr)) / (2 * e)
         let du = (style.press(th, u + e, heightRatio: hr) - style.press(th, u - e, heightRatio: hr)) / (2 * e)
         let gth = dth / max(1e-6, 1 - d)            // (1/r)·dr/dθ
-        let gz = s * (1 - d) - ro * du / top         // dr/dz
+        let gz = s * (1 - d) - ro * du / (top - pressFrom)  // dr/dz
         r -= w * (1 + gth * gth + gz * gz).squareRoot()
       }
       return Vec3(r * cos(th), r * sin(th), z)
     }
   }
-  let O = innerOnly ? [] : prof.map { ring($0.z, 0) }
-  let I = inner.map { ring($0.z, wall) }
+  let O = skipOuter ? [] : prof.map { ring($0.z, 0) }
+  let I = innerIndices.map { ring(inner[$0].z, wall) }
   return (O, I)
 }
+
+/// Which rings `shellRings` works out: all, the outer ones only (sizes on the plate), or only
+/// the inner ring at the rim (what a lid's plug or a stacking foot must pass).
+enum RingPart { case all, outer, rimInner }
 
 /// Distance from the axis to the nearest point of a ring's outline (the flats of a plain ring).
 func inRadius(_ ring: [Vec3]) -> Double {
@@ -296,11 +407,19 @@ public func shadeExtents(shape: ShadeShape, diameter: Double, poly: Int, wall: D
 func outlines(shape: ShadeShape, diameter: Double, rows N: Int, wall: Double, style: ShadeStyle = .plain)
   -> (outer: [(r: Double, z: Double)], inner: [(r: Double, z: Double)]) {
   let R = diameter / 2
-  let plate = LampSpec.plate
   var prof = shape.rings(N).map { (r: $0.r * R, z: $0.z * R * style.stretch) }
   if style.waves > 0 {
     for i in stride(from: 1, through: N, by: 2) { prof[i].r *= 1 - style.waves }
   }
+  return (prof, innerOutline(prof, wall: wall, plate: LampSpec.plate, style: style))
+}
+
+/// The inner outline for an outer one: low-poly offsets the wall square to each facet row,
+/// mitred at the corners, starting on top of the plate; smooth finishes keep the outer rings'
+/// heights (see below).
+func innerOutline(_ prof: [(r: Double, z: Double)], wall: Double, plate: Double, style: ShadeStyle)
+  -> [(r: Double, z: Double)] {
+  let N = prof.count - 1
   func ang(_ i: Int) -> Double { atan2(prof[i + 1].r - prof[i].r, prof[i + 1].z - prof[i].z) }
   var inner: [(r: Double, z: Double)] = []
   if style.finish != .lowPoly {
@@ -353,7 +472,7 @@ func outlines(shape: ShadeShape, diameter: Double, rows N: Int, wall: Double, st
     }
     i = b + 1  // a..b now climbs; carry on above it
   }
-  return (prof, inner)
+  return inner
 }
 
 /// Widest socket hole the bottom plate can take: the plate keeps at least `LampSpec.plateRing` mm

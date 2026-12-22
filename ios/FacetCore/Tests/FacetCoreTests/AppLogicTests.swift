@@ -203,6 +203,24 @@ final class StoreSceneTests: XCTestCase {
       XCTAssertTrue(r.fitsBed, s.name)
       XCTAssertEqual(r.bulbLine.tone, .ok, "\(s.name): \(r.bulbLine.text)")
     }
+    // Bowl, container and box screens: printable as shown, no supports, closed mesh.
+    for s in StoreScene.all where s.kind != .lampShade {
+      let r: ContainerReport
+      if s.kind == .box {
+        let b = try! XCTUnwrap(s.box, s.name)
+        XCTAssertEqual(b, b.clamped(to: .standard), s.name)
+        r = ContainerReport(box: b, bed: .standard)
+      } else {
+        let v = try! XCTUnwrap(s.vessel, s.name)
+        XCTAssertEqual(v.kind.rawValue, s.kind.rawValue, s.name)
+        XCTAssertEqual(v, v.clamped(to: .standard), s.name)
+        r = ContainerReport(vessel: v, bed: .standard)
+      }
+      XCTAssertTrue(r.plateFits, s.name)
+      XCTAssertEqual(r.overhangLine.tone, .ok, "\(s.name): \(r.overhangLine.text)")
+      XCTAssertEqual(meshProblems(r.plate).open, 0, s.name)
+    }
+    XCTAssertEqual(Set(StoreScene.all.map(\.kind)), Set(ModelKind.allCases))
     XCTAssertNotNil(StoreScene.named("globe"))
     XCTAssertNil(StoreScene.named("nope"))
     XCTAssertNil(StoreScene.named(nil))

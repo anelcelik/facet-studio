@@ -1,12 +1,16 @@
 # Facet Studio
 
-iPhone + iPad app that makes low-poly models for 3D printing and downloads them as STL files.
+iPhone + iPad app that makes models for 3D printing and downloads them as STL files: lamp shades,
+bowls, containers and boxes.
 Model 1: the lamp shade from the Facet Bulb web page (globe / egg / barrel, size, facets, wall,
 E27 / E14 / custom socket, bulb fit, overhang, filament, cost, print time), plus in the app: 5 more
 shapes (bell, cone, drum, gem, hourglass), height, twist, diamonds/panels, ribs/waves/crystal, an M10
 pendant-cord hole, Surprise me, a bulb warning
 with one-tap fixes, and room previews (living room, kids' room, hallway, bedroom; day/night).
-More models (bowls …) later.
+Styles (all round models): low-poly, smooth, fluted, spiral, ripple, knurled (`Style.swift`, `Catalog.swift`).
+Bowls + containers (`Vessel.swift`): 4 + 4 shapes, optional lid (printed upside down beside it, plug inside
+the rim) and stacking foot (45° step into the rim below; shapes narrower at the base nest instead).
+Boxes (`Box.swift`): width/depth/height, corner radius, same lid + stacking. Capacity in ml.
 Free: 1 STL download a week. Facet Studio Unlimited: US$4.99/month. App Store plan: `APPSTORE.md`.
 
 ## Folders
@@ -26,7 +30,7 @@ Free: 1 STL download a week. Facet Studio Unlimited: US$4.99/month. App Store pl
 
 ## Commands
 ```sh
-cd ios/FacetCore && swift test                  # core tests (Linux, ~5 s)
+cd ios/FacetCore && swift test                  # core tests (Linux, ~4 min: mesh checks of every shape × style)
 cd ios && xtool dev build                       # compile the app for iOS on Linux
 cd ios && xtool-new install --usb xtool/FacetStudio.app   # put it on a plugged-in iPhone/iPad
 node tools/golden.mjs                           # after changing reference/geometry.js
@@ -38,9 +42,9 @@ uv run --with pillow --with numpy python tools/make_icon.py
 - A custom socket hole can't be wider than the bottom plate allows (3 mm of plate kept around it);
   without that, a big hole in a small shade broke the mesh.
 - Printer size and currency are settings instead of one fixed printer and Kč.
-- STL header says "Facet Studio lamp shade"; file names start with `lampshade-`.
+- STL header says "Facet Studio <model>"; file names start with `lampshade-`, `bowl-`, `container-` or `box_`.
 
 ## Screenshot scenes
 `-storeScene <name>` opens a fixed design without saving anything or asking the App Store:
-living, globe, bedroom, twist, kids, hallway, details, unlimited (FacetCore/StoreScenes.swift; a test checks each
-one fits the bed and the bulb).
+living, spiral, bowl, container, box, globe, bedroom, twist, kids, hallway, details, unlimited
+(FacetCore/StoreScenes.swift; a test checks each one fits the bed, the bulb, and prints without supports).

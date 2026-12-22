@@ -1,7 +1,7 @@
 import Foundation
 
 /// Everything the user picks for one lamp shade.
-public struct LampShade: Codable, Hashable, Sendable {
+public struct LampShade: Codable, Hashable, Sendable, StyleSettings {
   public var shape: ShadeShape
   /// mm
   public var diameter: Int
@@ -74,46 +74,15 @@ public struct LampShade: Codable, Hashable, Sendable {
     spin = (try? c.decodeIfPresent(Int.self, forKey: .spin)) ?? d.spin
   }
 
-  /// Twist and height snapped to their slider steps and ranges.
-  public var steppedTwist: Int { Self.snap(twist, ShadeStyle.twistRange, ShadeStyle.twistStep) }
-  public var steppedStretch: Int { Self.snap(stretch, ShadeStyle.heightRange, ShadeStyle.heightStep) }
-  public var steppedRibs: Int { Self.snap(ribs, ShadeStyle.ribsRange, ShadeStyle.ribsStep) }
-  public var steppedWaves: Int { Self.snap(waves, ShadeStyle.wavesRange, ShadeStyle.wavesStep) }
-  public var steppedCrystal: Int { Self.snap(crystal, ShadeStyle.crystalRange, ShadeStyle.crystalStep) }
-  public var steppedGrooves: Int { Self.snap(grooves, ShadeStyle.groovesRange, 1) }
-  public var steppedDepth: Int { Self.snap(depth, ShadeStyle.depthRange, 1) }
-  public var steppedRipples: Int { Self.snap(ripples, ShadeStyle.ripplesRange, 1) }
-  public var steppedSpin: Int { Self.snap(spin, ShadeStyle.spinRange, ShadeStyle.spinStep) }
-  public var isLowPoly: Bool { finish == .lowPoly }
+  /// Height snapped to its slider steps and range.
+  public var steppedStretch: Int { snapStep(stretch, ShadeStyle.heightRange, ShadeStyle.heightStep) }
 
-  static func snap(_ v: Int, _ r: ClosedRange<Int>, _ step: Int) -> Int {
-    let c = min(r.upperBound, max(r.lowerBound, v))
-    return r.lowerBound + Int((Double(c - r.lowerBound) / Double(step)).rounded()) * step
-  }
+  static func snap(_ v: Int, _ r: ClosedRange<Int>, _ step: Int) -> Int { snapStep(v, r, step) }
 
-  public var style: ShadeStyle {
-    // Only what the finish uses goes in, so unused settings never change the file.
-    let stretch = Double(steppedStretch) / 100
-    if isLowPoly {
-      return ShadeStyle(twist: Double(steppedTwist), stretch: stretch, pattern: pattern,
-                        ribs: Double(steppedRibs) / 100, waves: Double(steppedWaves) / 100,
-                        crystal: Double(steppedCrystal) / 100,
-                        seed: steppedCrystal == 0 ? 0 : UInt64(bitPattern: Int64(seed)))
-    }
-    let d = ShadeStyle()
-    return ShadeStyle(stretch: stretch, finish: finish,
-                      grooves: [.fluted, .spiral, .knurled].contains(finish) ? steppedGrooves : d.grooves,
-                      depth: finish == .smooth ? d.depth : Double(steppedDepth) / 100,
-                      ripples: finish == .ripple ? steppedRipples : d.ripples,
-                      spin: finish == .spiral ? Double(steppedSpin) : d.spin)
-  }
+  public var style: ShadeStyle { shellStyle(stretch: Double(steppedStretch) / 100) }
 
   /// Wall snapped to the slider's 0.2 mm steps.
-  public var steppedWall: Double {
-    let r = LampSpec.wallRange, s = LampSpec.wallStep
-    let w = min(r.upperBound, max(r.lowerBound, wall))
-    return ((r.lowerBound + ((w - r.lowerBound) / s).rounded() * s) * 10).rounded() / 10
-  }
+  public var steppedWall: Double { snapWall(wall) }
 
   /// Widest custom hole this shade's plate takes (60 mm at most).
   public var maxCustomHole: Double {
@@ -166,15 +135,8 @@ public struct LampShade: Codable, Hashable, Sendable {
     var d = self
     d.poly = min(Level.all.count, max(1, poly))
     d.wall = steppedWall
-    d.twist = steppedTwist
     d.stretch = steppedStretch
-    d.ribs = steppedRibs
-    d.waves = steppedWaves
-    d.crystal = steppedCrystal
-    d.grooves = steppedGrooves
-    d.depth = steppedDepth
-    d.ripples = steppedRipples
-    d.spin = steppedSpin
+    d.snapStyle()
     let range = d.sizeRange(for: bed)
     d.diameter = min(range.upperBound, max(range.lowerBound, diameter))
     d.customHole = d.steppedCustomHole  // after the size: the plate limit depends on it
@@ -211,25 +173,10 @@ public struct LampShade: Codable, Hashable, Sendable {
   /// File name without extension, as the web page names it.
   public var fileBase: String {
     let socketPart = socket == .custom ? "H" + Self.mm(steppedCustomHole) : socket.shortName
-    let look: String
-    switch finish {
-    case .lowPoly: look = "poly\(poly)"
-    case .smooth: look = "smooth"
-    case .fluted: look = "fluted\(steppedGrooves)-d\(steppedDepth)"
-    case .spiral: look = "spiral\(steppedGrooves)-d\(steppedDepth)-\(steppedSpin)"
-    case .ripple: look = "ripple\(steppedRipples)-d\(steppedDepth)"
-    case .knurled: look = "knurled\(steppedGrooves)-d\(steppedDepth)"
-    }
-    var name = "lampshade-\(shape.rawValue)_\(socketPart)_D\(diameter)_\(look)_w" + String(format: "%.1f", steppedWall)
+    var name = "lampshade-\(shape.rawValue)_\(socketPart)_D\(diameter)_\(lookName)_w" + String(format: "%.1f", steppedWall)
     // The added options only show in the name when they change the shade.
     if steppedStretch != 100 { name += "_h\(steppedStretch)" }
-    guard isLowPoly else { return name }
-    if steppedTwist != 0 { name += "_twist\(steppedTwist)" }
-    if pattern != .diamonds { name += "_\(pattern.rawValue)" }
-    if steppedRibs != 0 { name += "_ribs\(steppedRibs)" }
-    if steppedWaves != 0 { name += "_waves\(steppedWaves)" }
-    if steppedCrystal != 0 { name += "_crystal\(steppedCrystal)-\(seed)" }
-    return name
+    return name + lookSuffix
   }
 
   /// Two designs with the same key make the same STL (colour and bulb don't change the file).

@@ -33,18 +33,7 @@ struct LampShadeSections: View {
     let sizes = d.sizeRange(for: app.bed)
     let tooSmall = d.printerTooSmall(app.bed)
     Section {
-      Button { app.showPrinter = true } label: {
-        LabeledContent {
-          HStack(spacing: 6) {
-            Text(app.bed.label).monospacedDigit()
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-          }
-        } label: {
-          Label("Printer plate", systemImage: "printer")
-        }
-      }
-      .foregroundStyle(.primary)
-      .accessibilityHint("Change your printer's build plate size")
+      PlateRow()
 
       SliderRow(title: "Size", value: r.sizeText, number: Double(d.diameter),
                 range: Double(sizes.lowerBound)...Double(max(sizes.upperBound, sizes.lowerBound + 1)), step: 1) { v in
@@ -70,53 +59,7 @@ struct LampShadeSections: View {
       }
     }
 
-    Section {
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-        ForEach(Finish.allCases) { f in
-          FinishChip(finish: f, selected: d.finish == f) { app.updateLamp { $0.finish = f } }
-        }
-      }
-      .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-      StyleSliders()
-    } header: {
-      Text("Style")
-    } footer: {
-      Text(styleNote(d.finish))
-    }
-
-    if d.isLowPoly {
-      Section {
-        SliderRow(title: "Ribs", value: r.ribsText, number: Double(d.steppedRibs),
-                  range: Double(ShadeStyle.ribsRange.lowerBound)...Double(ShadeStyle.ribsRange.upperBound),
-                  step: Double(ShadeStyle.ribsStep)) { v in
-          app.updateLamp { $0.ribs = Int(v.rounded()) }
-        }
-        SliderRow(title: "Waves", value: r.wavesText, number: Double(d.steppedWaves),
-                  range: Double(ShadeStyle.wavesRange.lowerBound)...Double(ShadeStyle.wavesRange.upperBound),
-                  step: Double(ShadeStyle.wavesStep)) { v in
-          app.updateLamp { $0.waves = Int(v.rounded()) }
-        }
-        HStack(alignment: .bottom, spacing: 4) {
-          SliderRow(title: "Crystal", value: r.crystalText, number: Double(d.steppedCrystal),
-                    range: Double(ShadeStyle.crystalRange.lowerBound)...Double(ShadeStyle.crystalRange.upperBound),
-                    step: Double(ShadeStyle.crystalStep)) { v in
-            app.updateLamp { $0.crystal = Int(v.rounded()) }
-          }
-          Button { app.updateLamp { $0.seed = Int.random(in: 1...999_999) } } label: {
-            Image(systemName: "dice")
-              .font(.title3)
-              .frame(width: 44, height: 44)
-          }
-          .buttonStyle(.borderless)
-          .disabled(d.steppedCrystal == 0)
-          .accessibilityLabel("New crystal pattern")
-        }
-      } header: {
-        Text("Facet surface")
-      } footer: {
-        Text("Ribs puts a pointed rib at every corner. Waves folds every other row in, like an accordion. Crystal dents the facets at random: the dice gives a new pattern. All three can make steeper faces, so check the overhang under Details.")
-      }
-    }
+    StyleSections(d: d, diameter: d.diameter, noun: "shade", polyText: r.polyText, update: app.updateLamp)
 
     Section {
       Picker("Socket", selection: Binding(get: { d.socket }, set: { k in app.updateLamp { $0.socket = k } })) {
@@ -148,38 +91,8 @@ struct LampShadeSections: View {
       }
     }
 
-    Section {
-      ColorSwatches(selected: d.color) { c in app.updateLamp { $0.color = c } }
-        .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-    } header: {
-      HStack {
-        Text("Preview colour")
-        Spacer()
-        Text(d.color.label).textCase(nil)
-      }
-    } footer: {
-      Text("Only for the preview: an STL file has no colour.")
-    }
-
-    Section("Details") {
-      ForEach(r.lines(costText: app.costText(r.estimate))) { line in
-        LabeledContent {
-          HStack(spacing: 0) {
-            Text(line.value)
-              .monospacedDigit()
-              .foregroundStyle(Theme.tone(line.tone))
-              .multilineTextAlignment(.trailing)
-            if let note = line.note {
-              InfoButton(title: line.label, note: note)
-                .padding(.trailing, -12)
-            }
-          }
-        } label: {
-          Text(line.label)
-        }
-      }
-    }
-    .id("details")
+    ColorSection(color: d.color) { c in app.updateLamp { $0.color = c } }
+    DetailsSection(lines: r.lines(costText: app.costText(r.estimate)))
 
     Section("Printing and mounting") {
       if d.socket == .m10 {
@@ -211,106 +124,6 @@ struct LampShadeSections: View {
 /// finger smoothly and the design gets the value snapped to `step`. (iOS's own stepped slider
 /// taps the phone on every step, 150 times across the Size slider, so the steps are done
 /// here.) Only sliders with a few clear stops (`detents`) give a light tick at each one.
-private func styleNote(_ f: Finish) -> String {
-  switch f {
-  case .lowPoly: "Flat facets. Poly is how many: 1 is chunky, 6 is the roundest. Diamonds turns every other row; Panels lines them up. Twist turns each row a little further, like a spiral."
-  case .smooth: "Round and smooth, like a classic lamp shade."
-  case .fluted: "Grooves run straight up the shade. Depth is how far they go in."
-  case .spiral: "Grooves wind around the shade. Turn is how far they wind from bottom to top: more turn and depth lean the grooves, so check the overhang under Details."
-  case .ripple: "Soft waves around the shade. More ripples or depth make them steeper, so check the overhang under Details."
-  case .knurled: "Little diamonds pressed in all over. Diamonds is how many go around."
-  }
-}
-
-/// The settings of the chosen style.
-private struct StyleSliders: View {
-  @Environment(AppModel.self) private var app
-
-  var body: some View {
-    let d = app.lamp
-    let r = app.lampReport
-    switch d.finish {
-    case .lowPoly:
-      SliderRow(title: "Poly", value: r.polyText, number: Double(d.poly), range: 1...Double(Level.all.count), step: 1,
-                detents: true) { v in
-        app.updateLamp { $0.poly = Int(v.rounded()) }
-      }
-      LabeledContent("Pattern") {
-        Picker("Pattern", selection: Binding(get: { d.pattern }, set: { p in app.updateLamp { $0.pattern = p } })) {
-          ForEach(FacetPattern.allCases) { p in Text(p.label).tag(p) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(maxWidth: 230)
-      }
-      SliderRow(title: "Twist", value: r.twistText, number: Double(d.steppedTwist),
-                range: Double(ShadeStyle.twistRange.lowerBound)...Double(ShadeStyle.twistRange.upperBound),
-                step: Double(ShadeStyle.twistStep)) { v in
-        app.updateLamp { $0.twist = Int(v.rounded()) }
-      }
-    case .smooth:
-      EmptyView()
-    case .fluted, .spiral, .knurled:
-      SliderRow(title: d.finish == .knurled ? "Diamonds" : "Grooves", value: r.groovesText, number: Double(d.steppedGrooves),
-                range: Double(ShadeStyle.groovesRange.lowerBound)...Double(ShadeStyle.groovesRange.upperBound), step: 1) { v in
-        app.updateLamp { $0.grooves = Int(v.rounded()) }
-      }
-      depth
-      if d.finish == .spiral {
-        SliderRow(title: "Turn", value: r.spinText, number: Double(d.steppedSpin),
-                  range: Double(ShadeStyle.spinRange.lowerBound)...Double(ShadeStyle.spinRange.upperBound),
-                  step: Double(ShadeStyle.spinStep)) { v in
-          app.updateLamp { $0.spin = Int(v.rounded()) }
-        }
-      }
-    case .ripple:
-      SliderRow(title: "Ripples", value: r.ripplesText, number: Double(d.steppedRipples),
-                range: Double(ShadeStyle.ripplesRange.lowerBound)...Double(ShadeStyle.ripplesRange.upperBound), step: 1) { v in
-        app.updateLamp { $0.ripples = Int(v.rounded()) }
-      }
-      depth
-    }
-  }
-
-  private var depth: some View {
-    let d = app.lamp
-    return SliderRow(title: "Depth", value: app.lampReport.depthText, number: Double(d.steppedDepth),
-                     range: Double(ShadeStyle.depthRange.lowerBound)...Double(ShadeStyle.depthRange.upperBound), step: 1) { v in
-      app.updateLamp { $0.depth = Int(v.rounded()) }
-    }
-  }
-}
-
-struct FinishChip: View {
-  let finish: Finish
-  let selected: Bool
-  let action: () -> Void
-
-  var body: some View {
-    Button(action: action) {
-      VStack(spacing: 4) {
-        FinishIcon(finish: finish)
-          .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-          .frame(width: 22, height: 26)
-        Text(finish.label)
-          .font(.caption.weight(.medium))
-          .lineLimit(1)
-          .minimumScaleFactor(0.75)
-      }
-      .frame(maxWidth: .infinity, minHeight: 58)
-      .foregroundStyle(selected ? Color(uiColor: .systemBackground) : .primary)
-      .background(selected ? Color.primary : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-        .strokeBorder(selected ? Color.primary : Color(uiColor: .separator)))
-      .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(finish.label)
-    .accessibilityHint(finish.blurb)
-    .accessibilityAddTraits(selected ? .isSelected : [])
-  }
-}
-
 struct SliderRow: View {
   let title: String
   let value: String

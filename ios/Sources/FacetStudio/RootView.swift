@@ -114,6 +114,9 @@ private struct ControlsList: View {
       Form {
         switch app.kind {
         case .lampShade: LampShadeSections()
+        case .bowl: VesselSections(kind: .bowl)
+        case .container: VesselSections(kind: .container)
+        case .box: BoxSections()
         }
       }
       .scrollDismissesKeyboard(.interactively)

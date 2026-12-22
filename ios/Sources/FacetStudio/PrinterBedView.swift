@@ -57,13 +57,22 @@ struct PrinterBedSections: View {
 struct SizeHint: View {
   @Environment(AppModel.self) private var app
   var body: some View {
-    let d = app.lamp
-    if d.printerTooSmall(app.bed) {
-      Text("This plate is too small for a lamp shade with the \(d.socket.shortName) socket. The E14 socket or a custom hole makes smaller shades possible.")
-        .foregroundStyle(Theme.warn)
-    } else {
-      let r = d.sizeRange(for: app.bed)
-      Text("Your \(d.shape.label.lowercased()) lamp shade can be \(r.lowerBound)–\(r.upperBound) mm across on it.")
+    switch app.kind {
+    case .lampShade:
+      let d = app.lamp
+      if d.printerTooSmall(app.bed) {
+        Text("This plate is too small for a lamp shade with the \(d.socket.shortName) socket. The E14 socket or a custom hole makes smaller shades possible.")
+          .foregroundStyle(Theme.warn)
+      } else {
+        let r = d.sizeRange(for: app.bed)
+        Text("Your \(d.shape.label.lowercased()) lamp shade can be \(r.lowerBound)–\(r.upperBound) mm across on it.")
+      }
+    case .bowl, .container:
+      let d = app.vessel(app.kind == .bowl ? .bowl : .container)
+      Text("Your \(d.kind.label.lowercased()) can be up to \(app.sizeRange(d).upperBound) mm across and \(d.heightRange(for: app.bed).upperBound) mm high on it.")
+    case .box:
+      let lim = app.box.sideLimit(app.bed)
+      Text("Your box can be up to \(lim.width) × \(lim.depth) mm and \(app.box.heightLimit(app.bed)) mm high on it.")
     }
   }
 }

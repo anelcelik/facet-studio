@@ -102,7 +102,7 @@ struct DownloadBar: View {
       app.showPaywall = true
       return
     }
-    if !confirmed && app.lampReport.bulbProblem != nil {
+    if !confirmed && app.bulbProblem {
       bulbCheck = way
       return
     }
