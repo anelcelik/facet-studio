@@ -23,10 +23,10 @@
 ## Steps
 | # | Who | What | State |
 |---|---|---|---|
-| 1 | Claude, needs OK | GitHub repo `anelcelik/facet-studio` (public = free Mac minutes), push → `ios.yml` builds + tests on GitHub's Mac | – |
-| 2 | Claude, needs OK | Repo secrets for signing (same App Store Connect key as Dots & Boxes) | – |
-| 3 | Claude, needs OK | Register bundle ID com.anelcelik.FacetStudio through the API | – |
-| 4 | **Anel** | App Store Connect › Apps › + New App: iOS, name **Facet Studio**, English (U.S.), bundle ID com.anelcelik.FacetStudio, SKU `FACETSTUDIO` (the API can't create apps) | – |
+| 1 | Claude | GitHub repo `anelcelik/facet-studio` (public = free Mac minutes), push → `ios.yml` builds + tests on GitHub's Mac | ✅ 2026-12-22 |
+| 2 | Claude | Repo secrets for signing (same App Store Connect key as Dots & Boxes) | ✅ 2026-12-22 |
+| 3 | Claude | Register bundle ID com.anelcelik.FacetStudio through the API | ✅ 33Q789JWQQ |
+| 4 | **Anel** | App Store Connect › Apps › + New App: iOS, name **Facet Studio**, English (U.S.), bundle ID com.anelcelik.FacetStudio, SKU `FACETSTUDIO` (the API can't create apps) | ✅ app id 6850581359 |
 | 5 | Claude | Price (free), countries (all but China, like the other apps), subscription group + product + prices, listing from `ios/store/listing.md`, age rating, review notes | – |
 | 6 | Anel | Website: hand `website/` to the server's assistant (README there), like Una Piano | – |
 | 7 | Claude | `gh workflow run store-shots.yml` → iPhone 6.9" + iPad 13" screenshots; upload | – |
@@ -34,6 +34,10 @@
 | 9 | Anel | TestFlight on the iPhone/iPad: try a free download, the paywall, a sandbox purchase | – |
 | 10 | Anel | App Privacy (Data Not Collected) in the web UI; attach the first subscription to version 1.0.0 (web UI only, Apple's rule) | – |
 | 11 | Claude, needs OK | Submit for review | – |
+
+Scripts for steps 5 and 7 (outside this public repo, because of the review contact):
+`~/Projects/apps/iphone-ipad/facet-studio-asc/` — `setup_sales.py`, `fill_listing.py`,
+`upload_shots.py DIR`; run each with `~/Projects/IOS/Playground/app-store-connect-tools/.venv/bin/python -I`.
 
 ## Notes
 - Apple's guideline 3.1.2: the paywall shows name, length, price, auto-renew text, Restore Purchases,

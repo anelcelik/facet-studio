@@ -26,7 +26,7 @@ final class GoldenTests: XCTestCase {
            socket: c.socket == "E27" ? .e27 : .e14)
   }
 
-  func testCaseCount() {
+  func testGoldenFileHasEveryCase() {
     XCTAssertEqual(Self.golden.count, 324)
   }
 
