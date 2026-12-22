@@ -47,6 +47,50 @@ extension ShadeModel {
     return (pos, nor)
   }
 
+  /// Corners and normals for smooth-shaded drawing of the finely meshed finishes: each corner's
+  /// normal is the area-weighted average of the triangles around it that face about the same
+  /// way (within `creaseDegrees`), so the rim and plate edges stay crisp.
+  public func smoothShaded(creaseDegrees: Double = 50) -> (positions: [Float], normals: [Float]) {
+    struct Key: Hashable { let x: Int64, y: Int64, z: Int64 }
+    func key(_ v: Vec3) -> Key { Key(x: Int64((v.x * 1e4).rounded()), y: Int64((v.y * 1e4).rounded()), z: Int64((v.z * 1e4).rounded())) }
+    let count = triangles.count / 3
+    var faceN = [Vec3](repeating: .zero, count: count)   // area-weighted (not unit)
+    var unitN = [Vec3](repeating: .zero, count: count)
+    var vid = [Int](repeating: 0, count: triangles.count)
+    var ids: [Key: Int] = [:]
+    ids.reserveCapacity(triangles.count / 3)
+    var around: [[Int]] = []
+    for f in 0..<count {
+      let a = triangles[f * 3], b = triangles[f * 3 + 1], c = triangles[f * 3 + 2]
+      let n = cross(b - a, c - a)
+      faceN[f] = n
+      let l = (n.x * n.x + n.y * n.y + n.z * n.z).squareRoot()
+      unitN[f] = l == 0 ? .zero : n / l
+      for k in 0..<3 {
+        let kk = key(triangles[f * 3 + k])
+        let id: Int
+        if let e = ids[kk] { id = e } else { id = around.count; ids[kk] = id; around.append([]) }
+        vid[f * 3 + k] = id
+        around[id].append(f)
+      }
+    }
+    let cosLimit = cos(creaseDegrees * Double.pi / 180)
+    var pos = [Float](), nor = [Float]()
+    pos.reserveCapacity(triangles.count * 3); nor.reserveCapacity(triangles.count * 3)
+    for f in 0..<count {
+      for k in 0..<3 {
+        var n = Vec3.zero
+        for g in around[vid[f * 3 + k]] where dot(unitN[f], unitN[g]) >= cosLimit { n += faceN[g] }
+        let l = (n.x * n.x + n.y * n.y + n.z * n.z).squareRoot()
+        n = l == 0 ? unitN[f] : n / l
+        let v = triangles[f * 3 + k]
+        pos.append(Float(v.x)); pos.append(Float(v.y)); pos.append(Float(v.z))
+        nor.append(Float(n.x)); nor.append(Float(n.y)); nor.append(Float(n.z))
+      }
+    }
+    return (pos, nor)
+  }
+
   /// The facet lines drawn over the preview (like three.js EdgesGeometry): edges where the two
   /// triangles meeting there differ by more than `thresholdDegrees`, plus open edges.
   /// Returned as pairs of points.

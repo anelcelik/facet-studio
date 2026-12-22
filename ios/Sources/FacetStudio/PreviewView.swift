@@ -110,7 +110,8 @@ final class PreviewScene {
     if geoKey != shownGeometry {
       shownGeometry = geoKey
       shadeNode.geometry = LampParts.shadeGeometry(m)
-      edgeNode.geometry = LampParts.lineGeometry(m.featureEdges())
+      // Facet lines only for low-poly: on a smooth finish the shading shows the pattern.
+      edgeNode.geometry = LampParts.lineGeometry(m.smooth ? [] : m.featureEdges())
       shownLook = nil
     }
 
@@ -233,15 +234,14 @@ struct PreviewPane: View {
         if report.bulbProblem != nil { BulbBadge() }
         if inRoom { RoomNote() }
         if hint {
-          Text(inRoom ? "Drag to look around, pinch to zoom" : "Drag to turn, pinch to zoom")
+          Text(inRoom ? "Drag to look around, pinch to zoom" : "Drag to turn, pinch to zoom · pick a room below")
             .font(.caption)
             .foregroundStyle(Theme.muted)
             .transition(.opacity)
             .accessibilityHidden(true)
         }
         HStack(spacing: 10) {
-          PlaceMenu()
-          Spacer(minLength: 0)
+          PlaceBar()
           RoundButton(symbol: app.lampOn ? "lightbulb.fill" : "lightbulb",
                       label: inRoom ? (app.lampOn ? "Lamp off, daylight" : "Lamp on, evening")
                                     : (app.lampOn ? "Turn the bulb off" : "Turn the bulb on")) { app.lampOn.toggle() }
@@ -258,38 +258,52 @@ struct PreviewPane: View {
   }
 }
 
-/// Printer plate or a room.
-private struct PlaceMenu: View {
+/// Where the shade is shown: the printer plate or one of the rooms, as named chips in a row
+/// that scrolls, so the rooms are in sight.
+private struct PlaceBar: View {
   @Environment(AppModel.self) private var app
 
+  private var places: [(PreviewPlace, String, String)] {
+    [(.printer, "Plate", "printer")] + RoomKind.allCases.map { (.room($0), $0.label, $0.symbol) }
+  }
+
   var body: some View {
-    @Bindable var app = app
-    let (title, symbol): (String, String) = switch app.place {
-    case .printer: ("Printer plate", "printer")
-    case .room(let r): (r.label, r.symbol)
-    }
-    Menu {
-      Picker("Show the shade", selection: $app.place) {
-        Label("On the printer plate", systemImage: "printer").tag(PreviewPlace.printer)
-        ForEach(RoomKind.allCases) { r in
-          Label(r.label, systemImage: r.symbol).tag(PreviewPlace.room(r))
+    ScrollViewReader { proxy in
+      ScrollView(.horizontal) {
+        HStack(spacing: 6) {
+          ForEach(places, id: \.1) { place, title, symbol in
+            let on = app.place == place
+            Button {
+              withAnimation(.snappy) { app.place = place }
+            } label: {
+              Label(title, systemImage: symbol)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 40)
+                .foregroundStyle(on ? Color(uiColor: .systemBackground) : .primary)
+                .background(on ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.regularMaterial), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .id(title)
+            .accessibilityLabel(place == .printer ? "On the printer plate" : title)
+            .accessibilityAddTraits(on ? .isSelected : [])
+          }
         }
+        .padding(.vertical, 2)
       }
-    } label: {
-      HStack(spacing: 6) {
-        Image(systemName: symbol)
-        Text(title).lineLimit(1)
-        Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold))
+      .scrollIndicators(.hidden)
+      .scrollClipDisabled(false)
+      .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9),
+                                   .init(color: .black.opacity(0), location: 1)],
+                           startPoint: .leading, endPoint: .trailing))
+      .onChange(of: app.place) { _, p in
+        if let t = places.first(where: { $0.0 == p })?.1 { withAnimation { proxy.scrollTo(t, anchor: .center) } }
       }
-      .font(.subheadline.weight(.semibold))
-      .foregroundStyle(.primary)
-      .padding(.horizontal, 14)
-      .frame(minHeight: 44)
-      .background(.regularMaterial, in: Capsule())
     }
+    .accessibilityElement(children: .contain)
     .accessibilityLabel("Show the shade")
-    .accessibilityValue(title)
-    .accessibilityHint("On the printer plate or in a living room, kids' room, hallway or bedroom")
   }
 }
 

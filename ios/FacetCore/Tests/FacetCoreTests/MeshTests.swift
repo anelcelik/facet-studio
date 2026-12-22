@@ -60,13 +60,40 @@ final class MeshTests: XCTestCase {
     return out
   }
 
+  /// The smooth finishes on every shape with their settings at the ends, at small, middle and
+  /// big sizes, every socket and wall.
+  static var finishDesigns: [LampShade] {
+    var out: [LampShade] = []
+    var n = 0
+    for shape in ShadeShape.allCases {
+      var looks: [LampShade] = [LampShade(finish: .smooth)]
+      for g in [8, 40] { for d in [1, 8] {
+        looks.append(LampShade(finish: .fluted, grooves: g, depth: d))
+        looks.append(LampShade(finish: .knurled, grooves: g, depth: d))
+        for sp in [15, 180] { looks.append(LampShade(finish: .spiral, grooves: g, depth: d, spin: sp)) }
+      } }
+      for k in [2, 10] { for d in [1, 8] { looks.append(LampShade(finish: .ripple, depth: d, ripples: k)) } }
+      for var l in looks {
+        l.shape = shape
+        l.diameter = [80, 170, 300][n % 3]
+        l.wall = [1.2, 2.0, 3.0][(n / 3) % 3]
+        l.socket = SocketKind.allCases[n % SocketKind.allCases.count]
+        l.customHole = 60
+        l.stretch = [70, 100, 150][(n / 2) % 3]
+        out.append(l.clamped(to: PrinterBed(x: 350, y: 350, z: 350)))
+        n += 1
+      }
+    }
+    return out
+  }
+
   /// Closed and consistently oriented: every directed edge has exactly one partner going the
   /// other way. That is what a slicer needs to see a solid.
   func testEveryShadeIsWatertight() {
     struct K: Hashable { let x: Int64, y: Int64, z: Int64 }
     func k(_ v: Vec3) -> K { K(x: Int64((v.x * 1e6).rounded()), y: Int64((v.y * 1e6).rounded()), z: Int64((v.z * 1e6).rounded())) }
     struct E: Hashable { let a: K, b: K }
-    for d in Self.allDesigns + Self.styledDesigns + Self.surfaceDesigns {
+    for d in Self.allDesigns + Self.styledDesigns + Self.surfaceDesigns + Self.finishDesigns {
       let m = d.build()
       var edges: [E: Int] = [:]
       var t = 0
@@ -83,7 +110,7 @@ final class MeshTests: XCTestCase {
   }
 
   func testNoFlatOrBrokenTriangles() {
-    for d in Self.allDesigns + Self.styledDesigns + Self.surfaceDesigns {
+    for d in Self.allDesigns + Self.styledDesigns + Self.surfaceDesigns + Self.finishDesigns {
       let m = d.build()
       var t = 0
       while t < m.triangles.count {

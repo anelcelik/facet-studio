@@ -97,7 +97,7 @@ final class AppModel {
     if scene == nil { Saved.save(lamp, key: "lampShade") }
   }
 
-  /// A random shape, facets, twist, height, pattern, surface and colour; size, wall, socket and bulb
+  /// A random shape, style, facets, twist, height, pattern, surface and colour; size, wall, socket and bulb
   /// stay. If the bulb no longer fits, the shade grows until it does (when the plate allows).
   func surprise() {
     surprises += 1
@@ -111,6 +111,12 @@ final class AppModel {
       d.waves = Int.random(in: 0..<5) == 0 ? Int.random(in: 4...10) : 0
       d.crystal = Int.random(in: 0..<4) == 0 ? Int.random(in: 4...12) * 5 : 0
       d.seed = Int.random(in: 1...999_999)
+      // Half the time a smooth finish, with settings that print without supports.
+      d.finish = Bool.random() ? .lowPoly : [Finish.smooth, .fluted, .spiral, .ripple, .knurled].randomElement()!
+      d.grooves = Int.random(in: 12...28)
+      d.depth = Int.random(in: 2...5)
+      d.ripples = Int.random(in: 2...6)
+      d.spin = Int.random(in: 2...8) * 15
       d.color = ShadeColor.allCases.filter { $0 != d.color }.randomElement() ?? d.color
     }
     if lampReport.bulbProblem != nil, let size = bulbFixes.size {

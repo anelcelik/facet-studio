@@ -9,9 +9,9 @@ enum LampParts {
   /// Warm light of a lit bulb.
   static let bulbGlow = UIColor(hex: 0xFFB55C)
 
-  /// Flat-shaded triangles, so every facet shows.
+  /// Flat-shaded triangles, so every facet shows; smooth shading for the finely meshed finishes.
   static func shadeGeometry(_ m: ShadeModel) -> SCNGeometry {
-    let (pos, nor) = m.flatShaded()
+    let (pos, nor) = m.smooth ? m.smoothShaded() : m.flatShaded()
     let count = pos.count / 3
     let vs = SCNGeometrySource(data: pos.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .vertex,
                                vectorCount: count, usesFloatComponents: true, componentsPerVector: 3,

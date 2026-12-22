@@ -26,15 +26,24 @@ public struct LampShade: Codable, Hashable, Sendable {
   /// %, 0...100 in 5 % steps (0: smooth facets), and the random pattern's number.
   public var crystal: Int
   public var seed: Int
+  /// Low-poly (the facets above) or a smooth finish with its own settings: grooves or bumps
+  /// around (8...40), depth in % of the radius (1...10), ripples (2...12), spiral turn in degrees.
+  public var finish: Finish
+  public var grooves: Int
+  public var depth: Int
+  public var ripples: Int
+  public var spin: Int
 
   public init(shape: ShadeShape = .globe, diameter: Int = 170, poly: Int = 3, wall: Double = 1.8,
               socket: SocketKind = .e27, customHole: Double = 41, bulb: BulbKind = .a60,
               color: ShadeColor = .natural, twist: Int = 0, stretch: Int = 100,
-              pattern: FacetPattern = .diamonds, ribs: Int = 0, waves: Int = 0, crystal: Int = 0, seed: Int = 1) {
+              pattern: FacetPattern = .diamonds, ribs: Int = 0, waves: Int = 0, crystal: Int = 0, seed: Int = 1,
+              finish: Finish = .lowPoly, grooves: Int = 20, depth: Int = 4, ripples: Int = 4, spin: Int = 90) {
     self.shape = shape; self.diameter = diameter; self.poly = poly; self.wall = wall
     self.socket = socket; self.customHole = customHole; self.bulb = bulb; self.color = color
     self.twist = twist; self.stretch = stretch; self.pattern = pattern
     self.ribs = ribs; self.waves = waves; self.crystal = crystal; self.seed = seed
+    self.finish = finish; self.grooves = grooves; self.depth = depth; self.ripples = ripples; self.spin = spin
   }
 
   public static let standard = LampShade()
@@ -58,6 +67,11 @@ public struct LampShade: Codable, Hashable, Sendable {
     waves = (try? c.decodeIfPresent(Int.self, forKey: .waves)) ?? d.waves
     crystal = (try? c.decodeIfPresent(Int.self, forKey: .crystal)) ?? d.crystal
     seed = (try? c.decodeIfPresent(Int.self, forKey: .seed)) ?? d.seed
+    finish = (try? c.decodeIfPresent(Finish.self, forKey: .finish)) ?? d.finish
+    grooves = (try? c.decodeIfPresent(Int.self, forKey: .grooves)) ?? d.grooves
+    depth = (try? c.decodeIfPresent(Int.self, forKey: .depth)) ?? d.depth
+    ripples = (try? c.decodeIfPresent(Int.self, forKey: .ripples)) ?? d.ripples
+    spin = (try? c.decodeIfPresent(Int.self, forKey: .spin)) ?? d.spin
   }
 
   /// Twist and height snapped to their slider steps and ranges.
@@ -66,6 +80,11 @@ public struct LampShade: Codable, Hashable, Sendable {
   public var steppedRibs: Int { Self.snap(ribs, ShadeStyle.ribsRange, ShadeStyle.ribsStep) }
   public var steppedWaves: Int { Self.snap(waves, ShadeStyle.wavesRange, ShadeStyle.wavesStep) }
   public var steppedCrystal: Int { Self.snap(crystal, ShadeStyle.crystalRange, ShadeStyle.crystalStep) }
+  public var steppedGrooves: Int { Self.snap(grooves, ShadeStyle.groovesRange, 1) }
+  public var steppedDepth: Int { Self.snap(depth, ShadeStyle.depthRange, 1) }
+  public var steppedRipples: Int { Self.snap(ripples, ShadeStyle.ripplesRange, 1) }
+  public var steppedSpin: Int { Self.snap(spin, ShadeStyle.spinRange, ShadeStyle.spinStep) }
+  public var isLowPoly: Bool { finish == .lowPoly }
 
   static func snap(_ v: Int, _ r: ClosedRange<Int>, _ step: Int) -> Int {
     let c = min(r.upperBound, max(r.lowerBound, v))
@@ -73,10 +92,20 @@ public struct LampShade: Codable, Hashable, Sendable {
   }
 
   public var style: ShadeStyle {
-    ShadeStyle(twist: Double(steppedTwist), stretch: Double(steppedStretch) / 100, pattern: pattern,
-               ribs: Double(steppedRibs) / 100, waves: Double(steppedWaves) / 100,
-               crystal: Double(steppedCrystal) / 100,
-               seed: steppedCrystal == 0 ? 0 : UInt64(bitPattern: Int64(seed)))
+    // Only what the finish uses goes in, so unused settings never change the file.
+    let stretch = Double(steppedStretch) / 100
+    if isLowPoly {
+      return ShadeStyle(twist: Double(steppedTwist), stretch: stretch, pattern: pattern,
+                        ribs: Double(steppedRibs) / 100, waves: Double(steppedWaves) / 100,
+                        crystal: Double(steppedCrystal) / 100,
+                        seed: steppedCrystal == 0 ? 0 : UInt64(bitPattern: Int64(seed)))
+    }
+    let d = ShadeStyle()
+    return ShadeStyle(stretch: stretch, finish: finish,
+                      grooves: [.fluted, .spiral, .knurled].contains(finish) ? steppedGrooves : d.grooves,
+                      depth: finish == .smooth ? d.depth : Double(steppedDepth) / 100,
+                      ripples: finish == .ripple ? steppedRipples : d.ripples,
+                      spin: finish == .spiral ? Double(steppedSpin) : d.spin)
   }
 
   /// Wall snapped to the slider's 0.2 mm steps.
@@ -142,6 +171,10 @@ public struct LampShade: Codable, Hashable, Sendable {
     d.ribs = steppedRibs
     d.waves = steppedWaves
     d.crystal = steppedCrystal
+    d.grooves = steppedGrooves
+    d.depth = steppedDepth
+    d.ripples = steppedRipples
+    d.spin = steppedSpin
     let range = d.sizeRange(for: bed)
     d.diameter = min(range.upperBound, max(range.lowerBound, diameter))
     d.customHole = d.steppedCustomHole  // after the size: the plate limit depends on it
@@ -178,9 +211,19 @@ public struct LampShade: Codable, Hashable, Sendable {
   /// File name without extension, as the web page names it.
   public var fileBase: String {
     let socketPart = socket == .custom ? "H" + Self.mm(steppedCustomHole) : socket.shortName
-    var name = "lampshade-\(shape.rawValue)_\(socketPart)_D\(diameter)_poly\(poly)_w" + String(format: "%.1f", steppedWall)
+    let look: String
+    switch finish {
+    case .lowPoly: look = "poly\(poly)"
+    case .smooth: look = "smooth"
+    case .fluted: look = "fluted\(steppedGrooves)-d\(steppedDepth)"
+    case .spiral: look = "spiral\(steppedGrooves)-d\(steppedDepth)-\(steppedSpin)"
+    case .ripple: look = "ripple\(steppedRipples)-d\(steppedDepth)"
+    case .knurled: look = "knurled\(steppedGrooves)-d\(steppedDepth)"
+    }
+    var name = "lampshade-\(shape.rawValue)_\(socketPart)_D\(diameter)_\(look)_w" + String(format: "%.1f", steppedWall)
     // The added options only show in the name when they change the shade.
     if steppedStretch != 100 { name += "_h\(steppedStretch)" }
+    guard isLowPoly else { return name }
     if steppedTwist != 0 { name += "_twist\(steppedTwist)" }
     if pattern != .diamonds { name += "_\(pattern.rawValue)" }
     if steppedRibs != 0 { name += "_ribs\(steppedRibs)" }
@@ -252,6 +295,13 @@ public struct LampShadeReport: Sendable {
   public var ribsText: String { design.steppedRibs == 0 ? "none" : "\(design.steppedRibs) % deep" }
   public var wavesText: String { design.steppedWaves == 0 ? "none" : "\(design.steppedWaves) % deep" }
   public var crystalText: String { design.steppedCrystal == 0 ? "none" : "\(design.steppedCrystal) %" }
+  public var groovesText: String { "\(design.steppedGrooves)" }
+  public var depthText: String {
+    let mm = Double(design.steppedDepth) / 100 * Double(design.diameter) / 2
+    return "\(design.steppedDepth) % (\(String(format: "%.1f", mm)) mm)"
+  }
+  public var ripplesText: String { "\(design.steppedRipples)" }
+  public var spinText: String { "\(design.steppedSpin)°" }
   public var wallText: String {
     let w = design.steppedWall
     return String(format: "%.1f mm", w) + " (~\(Int((w / 0.45).rounded())) perimeters)"
@@ -281,8 +331,9 @@ public struct LampShadeReport: Sendable {
   }
 
   public var overhangLine: (text: String, tone: Tone) {
-    let o = model.overhang
-    return ("\(Int(o.rounded()))°" + (o > 46 ? ", may need supports" : ""), o > 46 ? .warn : .ok)
+    // Judged on the number shown, so "46°" never comes with a warning.
+    let o = Int(model.overhang.rounded())
+    return ("\(o)°" + (o > 46 ? ", may need supports" : ""), o > 46 ? .warn : .ok)
   }
 
   public static let timeNote = "A rough guide, worked out from the amount of plastic. The real time varies from printer to printer and with your slicer settings: speed, layer height, walls and infill. Your slicer shows the exact time once you load the STL."

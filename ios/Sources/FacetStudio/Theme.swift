@@ -88,6 +88,57 @@ struct ShapeIcon: Shape {
   }
 }
 
+/// A little shade outline with the finish drawn on it, for the Style chips.
+struct FinishIcon: Shape {
+  let finish: Finish
+  func path(in rect: CGRect) -> Path {
+    let w = rect.width * 0.8, h = rect.height * 0.92
+    let x0 = rect.midX - w / 2, x1 = rect.midX + w / 2, y0 = rect.midY - h / 2, y1 = rect.midY + h / 2
+    var p = Path()
+    switch finish {
+    case .ripple:
+      // Wavy sides.
+      p.move(to: CGPoint(x: x0, y: y1))
+      for i in 0...24 {
+        let t = CGFloat(i) / 24
+        p.addLine(to: CGPoint(x: x0 + w * 0.08 * (1 - cos(t * .pi * 6)) / 2, y: y1 - h * t))
+      }
+      for i in (0...24).reversed() {
+        let t = CGFloat(i) / 24
+        p.addLine(to: CGPoint(x: x1 - w * 0.08 * (1 - cos(t * .pi * 6)) / 2, y: y1 - h * t))
+      }
+      p.closeSubpath()
+      return p
+    case .lowPoly:
+      let pts = [CGPoint(x: x0 + w * 0.2, y: y1), CGPoint(x: x0, y: y0 + h * 0.45), CGPoint(x: x0 + w * 0.25, y: y0),
+                 CGPoint(x: x1 - w * 0.25, y: y0), CGPoint(x: x1, y: y0 + h * 0.45), CGPoint(x: x1 - w * 0.2, y: y1)]
+      p.addLines(pts); p.closeSubpath()
+      p.move(to: pts[1]); p.addLine(to: CGPoint(x: rect.midX, y: y0)); p.addLine(to: pts[4])
+      p.addLine(to: CGPoint(x: rect.midX, y: y1)); p.addLine(to: pts[1])
+      return p
+    default:
+      p.addRoundedRect(in: CGRect(x: x0, y: y0, width: w, height: h), cornerSize: CGSize(width: w * 0.22, height: w * 0.22))
+    }
+    switch finish {
+    case .fluted:
+      for k in 1...3 { let x = x0 + w * CGFloat(k) / 4; p.move(to: CGPoint(x: x, y: y0 + 2)); p.addLine(to: CGPoint(x: x, y: y1 - 2)) }
+    case .spiral:
+      for k in 0...2 {
+        let x = x0 + w * (0.1 + 0.27 * CGFloat(k))
+        p.move(to: CGPoint(x: x, y: y1 - 2)); p.addLine(to: CGPoint(x: x + w * 0.25, y: y0 + 2))
+      }
+    case .knurled:
+      for k in 0...1 {
+        let xa = x0 + w * (0.1 + 0.4 * CGFloat(k)), xb = xa + w * 0.4
+        p.move(to: CGPoint(x: xa, y: y1 - 2)); p.addLine(to: CGPoint(x: xb, y: y0 + 2))
+        p.move(to: CGPoint(x: xa, y: y0 + 2)); p.addLine(to: CGPoint(x: xb, y: y1 - 2))
+      }
+    default: break
+    }
+    return p
+  }
+}
+
 /// ⓘ that opens a short note in a popover (also on iPhone).
 struct InfoButton: View {
   let title: String

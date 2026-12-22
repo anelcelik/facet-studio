@@ -120,6 +120,33 @@ public enum FacetPattern: String, CaseIterable, Codable, Sendable, Identifiable 
   }
 }
 
+/// The look of the surface. Low-poly is the web page's faceted shade; the others are smooth,
+/// finely meshed surfaces with a pattern pressed into them.
+public enum Finish: String, CaseIterable, Codable, Sendable, Identifiable {
+  case lowPoly, smooth, fluted, spiral, ripple, knurled
+  public var id: String { rawValue }
+  public var label: String {
+    switch self {
+    case .lowPoly: "Low-poly"
+    case .smooth: "Smooth"
+    case .fluted: "Fluted"
+    case .spiral: "Spiral"
+    case .ripple: "Ripple"
+    case .knurled: "Knurled"
+    }
+  }
+  public var blurb: String {
+    switch self {
+    case .lowPoly: "Flat facets, like cut paper."
+    case .smooth: "Perfectly round, like a classic shade."
+    case .fluted: "Soft grooves running up, like a column."
+    case .spiral: "Grooves that wind around the shade."
+    case .ripple: "Soft waves around the shade."
+    case .knurled: "A fine raised diamond texture."
+    }
+  }
+}
+
 /// The shape options beyond the web page's. `.plain` makes exactly the web page's shade.
 public struct ShadeStyle: Sendable, Equatable, Hashable {
   /// Degrees the top ring is turned against the bottom one.
@@ -135,11 +162,21 @@ public struct ShadeStyle: Sendable, Equatable, Hashable {
   /// 0...1: how much the corners are moved at random (in, and sideways), from `seed`.
   public var crystal: Double
   public var seed: UInt64
+  /// The finish, and its settings (used by the finishes that have them): grooves or bumps
+  /// around, pattern depth as a share of the radius, ripples up, and the spiral's turn.
+  public var finish: Finish
+  public var grooves: Int
+  public var depth: Double
+  public var ripples: Int
+  public var spin: Double
 
   public init(twist: Double = 0, stretch: Double = 1, pattern: FacetPattern = .diamonds,
-              ribs: Double = 0, waves: Double = 0, crystal: Double = 0, seed: UInt64 = 0) {
+              ribs: Double = 0, waves: Double = 0, crystal: Double = 0, seed: UInt64 = 0,
+              finish: Finish = .lowPoly, grooves: Int = 20, depth: Double = 0.04, ripples: Int = 4,
+              spin: Double = 90) {
     self.twist = twist; self.stretch = stretch; self.pattern = pattern
     self.ribs = ribs; self.waves = waves; self.crystal = crystal; self.seed = seed
+    self.finish = finish; self.grooves = grooves; self.depth = depth; self.ripples = ripples; self.spin = spin
   }
   public static let plain = ShadeStyle()
 
@@ -154,6 +191,45 @@ public struct ShadeStyle: Sendable, Equatable, Hashable {
   public static let wavesStep = 1
   public static let crystalRange: ClosedRange<Int> = 0...100
   public static let crystalStep = 5
+  public static let groovesRange: ClosedRange<Int> = 8...40
+  public static let depthRange: ClosedRange<Int> = 1...8
+  public static let ripplesRange: ClosedRange<Int> = 2...10
+  public static let spinRange: ClosedRange<Int> = 15...180
+  public static let spinStep = 15
+
+  /// Corners around and rows up. Low-poly: the poly level. The other finishes are meshed
+  /// finely enough for their pattern (at most 240 × 72).
+  public func grid(poly: Int) -> (sides: Int, rows: Int) {
+    switch finish {
+    case .lowPoly:
+      let l = Level.of(poly)
+      return (l.sides, l.rows)
+    case .smooth: return (96, 40)
+    case .fluted: return (min(240, max(96, grooves * 8)), 40)
+    case .spiral: return (min(240, max(96, grooves * 8)), 72)
+    case .knurled: return (min(240, max(96, grooves * 8)), 64)
+    case .ripple: return (96, min(96, max(40, ripples * 8)))
+    }
+  }
+
+  /// How far in (share of the ring's radius, 0...depth) the surface is pressed at angle `th`
+  /// and height `u` (0 at the bed, 1 at the rim). `heightRatio` is height ÷ radius, so
+  /// knurled diamonds come out about as tall as wide. The pattern runs down to the plate.
+  public func press(_ th: Double, _ u: Double, heightRatio: Double) -> Double {
+    let k = Double(grooves)
+    let d: Double
+    switch finish {
+    case .lowPoly, .smooth: return 0
+    case .fluted: d = 0.5 * (1 - cos(k * th))
+    case .spiral: d = 0.5 * (1 - cos(k * (th - spin * Double.pi / 180 * u)))
+    case .ripple: d = 0.5 * (1 - cos(2 * Double.pi * Double(ripples) * u))
+    case .knurled:
+      let m = max(2, (k * heightRatio / (2 * Double.pi * 0.85)).rounded())
+      let a = k * th, b = 2 * Double.pi * m * u
+      d = 0.5 * (pow(sin((a + b) / 2), 2) + pow(sin((a - b) / 2), 2))
+    }
+    return depth * d
+  }
 }
 
 /// Small, fast, repeatable random numbers (SplitMix64): the same seed gives the same crystal.
