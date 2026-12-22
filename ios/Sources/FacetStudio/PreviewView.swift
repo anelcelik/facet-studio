@@ -45,7 +45,7 @@ struct ModelPreview: UIViewRepresentable {
 
 @MainActor
 final class PreviewScene {
-  let view = SCNView(frame: .zero, options: nil)
+  let view = SizedSCNView(frame: .zero, options: nil)
   private let scene = SCNScene()
   private let printer = SCNNode()   // Z-up container
   private let shadeNode = SCNNode()
@@ -79,6 +79,11 @@ final class PreviewScene {
     view.defaultCameraController.minimumVerticalAngle = -20
     view.cameraControlConfiguration.allowsTranslation = false
     view.accessibilityLabel = "3D preview on the printer bed. Drag to turn, pinch to zoom."
+    // A new size (first layout, rotation, split view): frame again for it, keeping the angle.
+    view.onResize = { [weak self] in
+      guard let self, self.framedSpan > 0 else { return }
+      self.frame(animated: false, keepAngle: true)
+    }
 
     printer.eulerAngles.x = -.pi / 2
     scene.rootNode.addChildNode(printer)
@@ -208,7 +213,11 @@ final class PreviewScene {
 
   private func frame(animated: Bool, keepAngle: Bool) {
     let (span, height) = latest
-    let dist = span * 2.6
+    // The camera's angle of view is measured top to bottom: in a preview narrower than it is
+    // tall (iPad) it sees less across, so it steps back until wide models fit side to side.
+    let size = view.bounds.size
+    let aspect = size.width > 1 && size.height > 1 ? Double(size.width / size.height) : 1
+    let dist = span * 2.6 * max(1, 0.9 / max(0.3, aspect))
     let target = SCNVector3(0, Float(height * 0.45), 0)
     var pos = SCNVector3(Float(dist * 0.62), Float(height * 0.9 + dist * 0.35), Float(dist * 0.72))
     let home = Double(simd_length(SIMD3(pos.x - target.x, pos.y - target.y, pos.z - target.z)))
@@ -423,5 +432,18 @@ struct RoundButton: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(label)
+  }
+}
+
+/// SCNView that says when its size changes, so the camera can be framed for the new shape.
+final class SizedSCNView: SCNView {
+  var onResize: (() -> Void)?
+  private var lastSize = CGSize.zero
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard bounds.size != lastSize else { return }
+    lastSize = bounds.size
+    onResize?()
   }
 }

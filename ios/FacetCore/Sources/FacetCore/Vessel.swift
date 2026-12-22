@@ -376,7 +376,8 @@ func buildLid(outline: [Vec3], plugRadius rp: Double) -> ShadeModel {
                     smooth: false)
 }
 
-/// Two parts on one plate, `b` beside `a` (to the right, or behind with `alongY`) with a gap,
+/// Two parts on one plate, `b` beside `a` (to the right, or in front with `alongY`, where the
+/// preview's camera sees it rather than behind `a`) with a gap,
 /// the pair centred on the bed. The figures come from the parts' own: no second pass over
 /// every face.
 func sideBySide(_ a: ShadeModel, _ b: ShadeModel, alongY: Bool) -> ShadeModel {
@@ -387,7 +388,7 @@ func sideBySide(_ a: ShadeModel, _ b: ShadeModel, alongY: Bool) -> ShadeModel {
   }
   let p = bounds(a.triangles), q = bounds(b.triangles)
   let dx = alongY ? 0 : p.x1 + VesselSpec.partGap - q.x0
-  let dy = alongY ? p.y1 + VesselSpec.partGap - q.y0 : 0
+  let dy = alongY ? p.y0 - VesselSpec.partGap - q.y1 : 0
   let x0 = min(p.x0, q.x0 + dx), x1 = max(p.x1, q.x1 + dx)
   let y0 = min(p.y0, q.y0 + dy), y1 = max(p.y1, q.y1 + dy)
   let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
