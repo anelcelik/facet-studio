@@ -64,6 +64,8 @@ struct VesselSections: View {
     }
 
     LidStackSection(noun: noun, lid: d.lid, stackable: d.stackable, nests: report?.stacking == .nests,
+                    screw: kind == .container ? d.screw : nil,
+                    setScrew: { v in app.updateVessel(kind) { $0.screw = v } },
                     setLid: { v in app.updateVessel(kind) { $0.lid = v } },
                     setStackable: { v in app.updateVessel(kind) { $0.stackable = v } })
 

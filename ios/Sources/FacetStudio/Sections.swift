@@ -236,12 +236,28 @@ struct LidStackSection: View {
   let lid: Bool
   let stackable: Bool
   var nests = false
+  /// Containers: the lid pushes on (false) or screws on (true). Nil: no choice (bowls, boxes).
+  var screw: Bool? = nil
+  var setScrew: (Bool) -> Void = { _ in }
   let setLid: (Bool) -> Void
   let setStackable: (Bool) -> Void
+
+  private var screws: Bool { lid && screw == true }
 
   var body: some View {
     Section {
       Toggle(isOn: Binding(get: { lid }, set: setLid)) { Label("Lid", systemImage: "square.3.layers.3d.top.filled") }
+      if lid, let screw {
+        LabeledContent("Lid type") {
+          Picker("Lid type", selection: Binding(get: { screw }, set: setScrew)) {
+            Text("Push-on").tag(false)
+            Text("Screw").tag(true)
+          }
+          .pickerStyle(.segmented)
+          .labelsHidden()
+          .frame(maxWidth: 230)
+        }
+      }
       if !nests {
         Toggle(isOn: Binding(get: { stackable }, set: setStackable)) { Label("Stackable", systemImage: "square.stack.3d.up") }
       }
@@ -249,13 +265,16 @@ struct LidStackSection: View {
       Text("Lid and stacking")
     } footer: {
       VStack(alignment: .leading, spacing: 6) {
-        if lid {
+        if screws {
+          Text("A round cap screws onto a thread at the top, like a jar. It prints upside down next to the \(noun), no supports.")
+        } else if lid {
           Text("The lid prints upside down next to the \(noun), no supports. Its plug fits inside the rim.")
         }
         if nests {
-          Text("This \(noun) already stacks inside another: its base is narrower than its rim.")
+          Text("This \(noun) already stacks inside another: its base is narrower than its \(screws ? "neck" : "rim").")
         } else if stackable {
-          Text("A stepped foot fits into the rim of the one below. With a lid on, they stand on the lid.")
+          Text(screws ? "A stepped foot fits into the neck of the one below. With the cap on, they stand on the cap."
+                      : "A stepped foot fits into the rim of the one below. With a lid on, they stand on the lid.")
         }
       }
     }

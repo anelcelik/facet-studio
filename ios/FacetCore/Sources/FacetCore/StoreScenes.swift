@@ -21,7 +21,7 @@ public struct StoreScene: Sendable, Equatable {
     StoreScene(name: "bowl", design: .standard, sheet: .none, kind: .bowl,
                vessel: Vessel(kind: .bowl, shape: .wide, diameter: 190, height: 80, color: .green, finish: .fluted, grooves: 24, depth: 4)),
     StoreScene(name: "container", design: .standard, sheet: .none, kind: .container,
-               vessel: Vessel(kind: .container, shape: .barrel, diameter: 100, height: 120, lid: true, stackable: true,
+               vessel: Vessel(kind: .container, shape: .barrel, diameter: 100, height: 120, lid: true, screw: true, stackable: true,
                               color: .orange, poly: 4, twist: 30)),
     StoreScene(name: "box", design: .standard, sheet: .none, kind: .box,
                box: BoxDesign(width: 140, depth: 90, height: 60, corner: 10, lid: true, stackable: true, color: .blue)),

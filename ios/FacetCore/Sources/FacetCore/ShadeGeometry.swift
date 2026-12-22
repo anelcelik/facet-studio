@@ -94,7 +94,11 @@ struct MeshBuilder {
   /// by the real angles of their edges' middles: each corner fans to the points of the other
   /// loop nearest to it (up to halfway along its sides), which it can see when the loops keep
   /// their distance (see `ringToCircle`). Uneven corners (crystal) still pair up.
-  mutating func zipAngles(_ A: [Vec3], _ B: [Vec3], _ ref: Vec3) {
+  mutating func zipAngles(_ A: [Vec3], _ B: [Vec3], _ ref: Vec3) { zipAngles(A, B) { _ in ref } }
+
+  /// `zipAngles` for loops at different heights (a shoulder): `ref` gives each triangle's
+  /// outside from its centre.
+  mutating func zipAngles(_ A: [Vec3], _ B: [Vec3], ref: (Vec3) -> Vec3) {
     let twoPi = 2 * Double.pi
     let a0 = atan2(A[0].y, A[0].x)
     func rel(_ p: Vec3) -> Double {
@@ -110,9 +114,11 @@ struct MeshBuilder {
     var i = 0, j = 0
     while i < na || j < nb {
       if i < na && (j >= nb || ta[i] + ta[i + 1] <= tb[j] + tb[j + 1]) {
-        add(A[i], A[(i + 1) % na], Bs[j % nb], ref); i += 1
+        let a = A[i], b = A[(i + 1) % na], c = Bs[j % nb]
+        add(a, b, c, ref(Self.centroid(a, b, c))); i += 1
       } else {
-        add(A[i % na], Bs[(j + 1) % nb], Bs[j % nb], ref); j += 1
+        let a = A[i % na], b = Bs[(j + 1) % nb], c = Bs[j % nb]
+        add(a, b, c, ref(Self.centroid(a, b, c))); j += 1
       }
     }
   }
@@ -180,7 +186,8 @@ func meshFigures(_ tris: [Vec3]) -> (width: Double, depth: Double, height: Doubl
 /// `firstRow`: low-poly rings below it are plain base rings.
 func buildShell(prof: [(r: Double, z: Double)], inner: [(r: Double, z: Double)], sides S: Int, wall: Double,
                 style: ShadeStyle, R: Double, bottom: ShellBottom, plate: Double,
-                pressFrom: Double = 0, firstRow: Int = 0) -> ShadeModel {
+                pressFrom: Double = 0, firstRow: Int = 0,
+                top: ((_ outer: [Vec3], _ inner: [Vec3], inout MeshBuilder) -> Void)? = nil) -> ShadeModel {
   let N = prof.count - 1
   var mb = MeshBuilder()
   mb.tris.reserveCapacity((4 * S * N + 6 * S + 4 * LampSpec.holeSegments) * 3)
@@ -210,10 +217,14 @@ func buildShell(prof: [(r: Double, z: Double)], inner: [(r: Double, z: Double)],
     strip(I[i], I[i + 1], parity, outer: false)
   }
   let up = Vec3(0, 0, 1), down = Vec3(0, 0, -1)
-  for j in 0..<n {
-    let o0 = O[N][j], o1 = O[N][(j + 1) % n], i0 = I[N][j], i1 = I[N][(j + 1) % n]
-    mb.add(o0, o1, i1, up)
-    mb.add(o0, i1, i0, up)
+  if let top {
+    top(O[N], I[N], &mb)  // something else closes the top (a screw neck)
+  } else {
+    for j in 0..<n {
+      let o0 = O[N][j], o1 = O[N][(j + 1) % n], i0 = I[N][j], i1 = I[N][(j + 1) % n]
+      mb.add(o0, o1, i1, up)
+      mb.add(o0, i1, i0, up)
+    }
   }
 
   switch bottom {
@@ -328,12 +339,13 @@ func shellRings(prof: [(r: Double, z: Double)], inner: [(r: Double, z: Double)],
                 firstRow: Int = 0, part: RingPart = .all) -> (outer: [[Vec3]], inner: [[Vec3]]) {
   let N = prof.count - 1
   let skipOuter = innerOnly || part == .rimInner
-  let innerIndices: [Int] = part == .outer ? [] : part == .rimInner ? [inner.count - 1] : Array(inner.indices)
+  let outerIndices: [Int] = skipOuter ? [] : part == .top ? [N] : Array(0...N)
+  let innerIndices: [Int] = part == .outer ? [] : part == .rimInner || part == .top ? [inner.count - 1] : Array(inner.indices)
   if style.finish == .lowPoly {
     // Rings below `firstRow` (a stacking foot) are plain base rings, like row 0.
     func row(_ i: Int) -> Int { max(0, i - firstRow) }
     let rows = N - firstRow
-    let O = skipOuter ? [] : (0...N).map { ringPoints(prof[$0].r, prof[$0].z, outer: prof[$0].r, row: row($0), rows: rows, sides: S, style: style) }
+    let O = outerIndices.map { ringPoints(prof[$0].r, prof[$0].z, outer: prof[$0].r, row: row($0), rows: rows, sides: S, style: style) }
     let I = innerIndices.map { ringPoints(inner[$0].r, inner[$0].z, outer: prof[$0].r, row: row($0), rows: rows, sides: S, style: style) }
     return (O, I)
   }
@@ -361,14 +373,15 @@ func shellRings(prof: [(r: Double, z: Double)], inner: [(r: Double, z: Double)],
       return Vec3(r * cos(th), r * sin(th), z)
     }
   }
-  let O = skipOuter ? [] : prof.map { ring($0.z, 0) }
+  let O = outerIndices.map { ring(prof[$0].z, 0) }
   let I = innerIndices.map { ring(inner[$0].z, wall) }
   return (O, I)
 }
 
-/// Which rings `shellRings` works out: all, the outer ones only (sizes on the plate), or only
-/// the inner ring at the rim (what a lid's plug or a stacking foot must pass).
-enum RingPart { case all, outer, rimInner }
+/// Which rings `shellRings` works out: all, the outer ones only (sizes on the plate), only
+/// the inner ring at the rim (what a lid's plug or a stacking foot must pass), or the outer and
+/// inner ring at the top (where a screw neck starts).
+enum RingPart { case all, outer, rimInner, top }
 
 /// Distance from the axis to the nearest point of a ring's outline (the flats of a plain ring).
 func inRadius(_ ring: [Vec3]) -> Double {

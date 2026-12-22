@@ -154,6 +154,7 @@ final class AppModel {
     k.diameter = 0
     k.color = .natural
     k.lid = false
+    k.screw = false
     k.stackable = false
     let b = bed
     if let c = sizeCache, c.design == k, c.bed == b { return c.range }

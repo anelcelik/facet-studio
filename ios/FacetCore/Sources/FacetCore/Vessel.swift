@@ -75,6 +75,8 @@ public struct Vessel: Codable, Hashable, Sendable, StyleSettings {
   public var height: Int
   public var wall: Double
   public var lid: Bool
+  /// The lid screws on (containers only): a round cap and a threaded neck instead of the plug.
+  public var screw: Bool
   public var stackable: Bool
   public var color: ShadeColor
   public var poly: Int
@@ -91,7 +93,7 @@ public struct Vessel: Codable, Hashable, Sendable, StyleSettings {
   public var spin: Int
 
   public init(kind: VesselKind = .bowl, shape: VesselShape? = nil, diameter: Int? = nil, height: Int? = nil,
-              wall: Double = 1.8, lid: Bool = false, stackable: Bool = false, color: ShadeColor = .natural,
+              wall: Double = 1.8, lid: Bool = false, screw: Bool = false, stackable: Bool = false, color: ShadeColor = .natural,
               poly: Int = 3, twist: Int = 0, pattern: FacetPattern = .diamonds, ribs: Int = 0, waves: Int = 0,
               crystal: Int = 0, seed: Int = 1, finish: Finish = .lowPoly, grooves: Int = 20, depth: Int = 4,
               ripples: Int = 4, spin: Int = 90) {
@@ -99,7 +101,7 @@ public struct Vessel: Codable, Hashable, Sendable, StyleSettings {
     self.shape = shape ?? (kind == .bowl ? .round : .straight)
     self.diameter = diameter ?? (kind == .bowl ? 150 : 90)
     self.height = height ?? (kind == .bowl ? 70 : 100)
-    self.wall = wall; self.lid = lid; self.stackable = stackable; self.color = color
+    self.wall = wall; self.lid = lid; self.screw = screw; self.stackable = stackable; self.color = color
     self.poly = poly; self.twist = twist; self.pattern = pattern; self.ribs = ribs; self.waves = waves
     self.crystal = crystal; self.seed = seed; self.finish = finish; self.grooves = grooves; self.depth = depth
     self.ripples = ripples; self.spin = spin
@@ -118,6 +120,7 @@ public struct Vessel: Codable, Hashable, Sendable, StyleSettings {
     height = (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? d.height
     wall = (try? c.decodeIfPresent(Double.self, forKey: .wall)) ?? d.wall
     lid = (try? c.decodeIfPresent(Bool.self, forKey: .lid)) ?? d.lid
+    screw = (try? c.decodeIfPresent(Bool.self, forKey: .screw)) ?? d.screw
     stackable = (try? c.decodeIfPresent(Bool.self, forKey: .stackable)) ?? d.stackable
     color = (try? c.decodeIfPresent(ShadeColor.self, forKey: .color)) ?? d.color
     poly = (try? c.decodeIfPresent(Int.self, forKey: .poly)) ?? d.poly
@@ -136,6 +139,9 @@ public struct Vessel: Codable, Hashable, Sendable, StyleSettings {
 
   public var steppedWall: Double { snapWall(wall) }
   public var style: ShadeStyle { shellStyle(stretch: 1) }
+
+  /// A screw cap is made: containers with a lid set to screw on.
+  public var screwLid: Bool { lid && screw && kind == .container }
 
   /// The body's outline and inner outline, and where its stacking foot ends (nil: none).
   struct Outline {
@@ -187,6 +193,13 @@ public struct Vessel: Codable, Hashable, Sendable, StyleSettings {
   }
 
   public func stacking(diameter: Double, height: Double) -> Stacking {
+    if screwLid {
+      // The foot goes into the neck (its round inside, measured across the flats of its corners).
+      let rf = screwSizes(diameter: diameter, height: height).rni * cos(Double.pi / Double(ScrewSpec.segs))
+        - VesselSpec.stackPlay
+      if diameter / 2 * shape.radius(0) <= rf { return .nests }
+      return stackable ? .foot(rf - 0.01) : .off
+    }
     let rf = rimInner(diameter: diameter, height: height) - VesselSpec.stackPlay
     let base = diameter / 2 * shape.radius(0)
     if base <= rf { return .nests }
@@ -221,10 +234,72 @@ public struct Vessel: Codable, Hashable, Sendable, StyleSettings {
   }
 
   func build(stacking st: Stacking) -> VesselModel {
+    if screwLid {
+      var foot: Double?
+      if case .foot(let r) = st { foot = r }
+      let (o, neck) = screwBody(diameter: Double(diameter), height: Double(height), foot: foot)
+      var body = buildShell(prof: o.prof, inner: o.inner, sides: o.sides, wall: steppedWall, style: style,
+                            R: Double(diameter) / 2, bottom: .solid, plate: VesselSpec.floor,
+                            pressFrom: o.pressFrom, firstRow: o.firstRow) { O, I, mb in
+        neck.addNeck(outer: O, inner: I, to: &mb)
+      }
+      body.innerRings += neck.innerRings
+      return VesselModel(body: body, lid: neck.buildCap())
+    }
     let body = buildBody(diameter: Double(diameter), height: Double(height), stacking: st)
     guard lid else { return VesselModel(body: body, lid: nil) }
     let rp = inRadius(body.innerRings[body.innerRings.count - 1]) - VesselSpec.lidPlay
     return VesselModel(body: body, lid: buildLid(outline: body.outerTop, plugRadius: rp))
+  }
+
+  /// The cap's outside (inside the body's top outline all round), the neck under its thread and
+  /// its inside, and how tall the shoulder from the body's top in to the neck must be to stay
+  /// under 45° inside and out. The body's top ring is the same at any height, so these are too
+  /// (the shoulder within `ScrewSpec.shoulderSpare`).
+  func screwSizes(diameter: Double, height: Double) -> (rc: Double, rnr: Double, rni: Double, shoulder: Double) {
+    let o = outline(diameter: diameter, height: height, foot: nil)
+    let r = shellRings(prof: o.prof, inner: o.inner, sides: o.sides, wall: steppedWall, style: style,
+                       R: diameter / 2, part: .top)
+    let O = r.outer[0], I = r.inner[0]
+    let rc = inRadius(O)
+    let rnr = rc - ScrewSpec.capWall - ScrewSpec.depth - ScrewSpec.play
+    let rni = rnr - steppedWall
+    let need = max(O.map { radial($0) - rnr }.max()!, I.map { radial($0) - rni }.max()! + I[0].z - O[0].z)
+    return (rc, rnr, rni, max(1, need) + ScrewSpec.shoulderSpare)
+  }
+
+  /// The body's outline under the shoulder and the neck on it, the neck's rim at the full height.
+  func screwBody(diameter: Double, height: Double, foot: Double?) -> (Outline, ScrewNeck) {
+    let s = screwSizes(diameter: diameter, height: height)
+    let spare = ScrewSpec.shoulderSpare
+    var shoulder = s.shoulder
+    var result: (Outline, ScrewNeck)!
+    // The inner top ring sits a little differently on a shorter body: if the shoulder must be
+    // taller than guessed, measure once more with that, so the neck keeps its full height.
+    for _ in 0..<2 {
+      let hb = height - ScrewSpec.neckHeight - shoulder
+      let o = outline(diameter: diameter, height: hb, foot: foot)
+      let r = shellRings(prof: o.prof, inner: o.inner, sides: o.sides, wall: steppedWall, style: style,
+                         R: diameter / 2, pressFrom: o.pressFrom, firstRow: o.firstRow, part: .top)
+      let O = r.outer[0], I = r.inner[0]
+      let z0 = max(hb + shoulder, O[0].z + O.map { radial($0) - s.rnr }.max()! + spare,
+                   I[0].z + I.map { radial($0) - s.rni }.max()! + spare)
+      result = (o, ScrewNeck(rc: s.rc, rnr: s.rnr, rni: s.rni, z0: z0, top: height))
+      if z0 <= hb + shoulder + 1e-9 { break }
+      shoulder = z0 - hb + 0.1
+    }
+    return result
+  }
+
+  /// Lowest height with a screw neck: the neck, the shoulder and a body under them (with room
+  /// for a stacking foot's step).
+  var screwMinHeight: Int {
+    let d = Double(diameter)
+    let s = screwSizes(diameter: d, height: 100)
+    var body = 12.0
+    let rf = s.rni - VesselSpec.stackPlay, r0 = d / 2 * shape.radius(0)
+    if stackable && r0 > rf { body = max(body, VesselSpec.footHeight + (r0 - rf) + 8) }
+    return Int((ScrewSpec.neckHeight + s.shoulder + body).rounded(.up))
   }
 
   /// Body extents without the mesh: the outer rings are the outermost points (a foot sits
@@ -267,7 +342,8 @@ public struct Vessel: Codable, Hashable, Sendable, StyleSettings {
   /// Heights the Height slider offers on this printer.
   public func heightRange(for bed: PrinterBed) -> ClosedRange<Int> {
     let r = VesselSpec.heightRange
-    return r.lowerBound...max(r.lowerBound, min(r.upperBound, Int(bed.z.rounded(.down))))
+    let lo = screwLid ? min(r.upperBound, max(r.lowerBound, screwMinHeight)) : r.lowerBound
+    return lo...max(lo, min(r.upperBound, Int(bed.z.rounded(.down))))
   }
 
   public func clamped(to bed: PrinterBed) -> Vessel {
@@ -291,7 +367,7 @@ public struct Vessel: Codable, Hashable, Sendable, StyleSettings {
     let nests = st == .nests
     var name = "\(kind.rawValue)-\(shape.rawValue)_D\(diameter)_H\(height)_\(lookName)_w" + String(format: "%.1f", steppedWall)
     name += lookSuffix
-    if lid { name += "_lid" }
+    if lid { name += screwLid ? "_screwlid" : "_lid" }
     if stackable && !nests { name += "_stack" }
     return name
   }
@@ -416,6 +492,8 @@ public struct ContainerReport: Sendable {
   /// Round: across the narrowest part of the rim's inside; box: inside width and depth.
   public let opening: String
   public let bed: PrinterBed
+  /// How the lid goes on, for Details (nil: no lid).
+  public let lidText: String?
 
   public init(vessel v: Vessel, bed: PrinterBed) {
     let st = v.stacking(diameter: Double(v.diameter), height: Double(v.height))
@@ -429,6 +507,7 @@ public struct ContainerReport: Sendable {
     stacking = st
     opening = "Ø \(Int((2 * inRadius(m.body.innerRings.last!)).rounded())) mm"
     self.bed = bed
+    lidText = !v.lid ? nil : v.screwLid ? "screws on, prints upside down beside it" : "prints upside down, beside it"
   }
 
   public init(box b: BoxDesign, bed: PrinterBed) {
@@ -443,6 +522,7 @@ public struct ContainerReport: Sendable {
     let t = b.steppedWall
     opening = "\(Int((Double(b.width) - 2 * t).rounded())) × \(Int((Double(b.depth) - 2 * t).rounded())) mm"
     self.bed = bed
+    lidText = b.lid ? "prints upside down, beside it" : nil
   }
 
   public var estimate: PrintEstimate { PrintEstimate(volume: plate.volume) }
@@ -478,8 +558,8 @@ public struct ContainerReport: Sendable {
       DetailLine(id: "inside", label: "Inside", value: opening, tone: .plain),
       DetailLine(id: "capacity", label: "Holds", value: capacityText, tone: .plain, note: Self.capacityNote),
     ]
-    if lid != nil {
-      out.append(DetailLine(id: "lid", label: "Lid", value: "prints upside down, beside it", tone: .plain))
+    if let lidText {
+      out.append(DetailLine(id: "lid", label: "Lid", value: lidText, tone: .plain))
     }
     out += [
       DetailLine(id: "stack", label: "Stacking", value: stackText, tone: .plain),

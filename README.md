@@ -9,7 +9,7 @@ pendant-cord hole, Surprise me, a bulb warning
 with one-tap fixes, and room previews (living room, kids' room, hallway, bedroom; day/night).
 Styles (all round models): low-poly, smooth, fluted, spiral, ripple, knurled (`Style.swift`, `Catalog.swift`).
 Bowls + containers (`Vessel.swift`): 4 + 4 shapes, optional lid (printed upside down beside it, plug inside
-the rim) and stacking foot (45° step into the rim below; shapes narrower at the base nest instead).
+the rim; containers can have a screw cap instead, `Screw.swift`: 45° thread on a neck above a 45° shoulder, 0.6 mm play) and stacking foot (45° step into the rim below; shapes narrower at the base nest instead).
 Boxes (`Box.swift`): width/depth/height, corner radius, same lid + stacking. Capacity in ml.
 Free: 1 STL download a week. Facet Studio Unlimited: US$4.99/month. App Store plan: `APPSTORE.md`.
 

@@ -48,6 +48,7 @@ final class VesselTests: XCTestCase {
         v.height = [25, 80, 160][(n / 3) % 3]
         v.wall = [1.2, 1.8, 3.0][(n / 2) % 3]
         v.lid = n % 2 == 0
+        v.screw = n % 8 == 0 || n % 8 == 2
         v.stackable = n % 4 < 2
         out.append(v.clamped(to: bigBed))
         n += 1
@@ -56,8 +57,24 @@ final class VesselTests: XCTestCase {
     return out
   }
 
+  /// Screw caps at the hard ends: tiny, huge and hexagonal, rough crystal, deep patterns, ribs
+  /// and waves, thin and thick walls.
+  static var screwExtras: [Vessel] {
+    [
+      Vessel(kind: .container, shape: .straight, diameter: 40, height: 20, lid: true, screw: true, stackable: true),
+      Vessel(kind: .container, shape: .tapered, diameter: 300, height: 60, lid: true, screw: true, stackable: true, poly: 1),
+      Vessel(kind: .container, shape: .pot, diameter: 160, height: 120, wall: 3, lid: true, screw: true, poly: 6, crystal: 100),
+      Vessel(kind: .container, shape: .barrel, diameter: 120, height: 90, lid: true, screw: true, stackable: true,
+             finish: .knurled, grooves: 8, depth: 8),
+      Vessel(kind: .container, shape: .straight, diameter: 90, height: 100, lid: true, screw: true, finish: .ripple, depth: 8),
+      Vessel(kind: .container, shape: .tapered, diameter: 200, height: 150, wall: 1.2, lid: true, screw: true,
+             stackable: true, finish: .spiral, grooves: 40, depth: 8, spin: 180),
+      Vessel(kind: .container, shape: .straight, diameter: 100, height: 80, lid: true, screw: true, poly: 2, ribs: 20, waves: 15),
+    ].map { $0.clamped(to: bigBed) }
+  }
+
   func testEveryPartIsClosed() {
-    for v in Self.designs {
+    for v in Self.designs + Self.screwExtras {
       let m = v.build()
       for (name, part) in [("body", m.body), ("lid", m.lid)] {
         guard let part else { continue }
@@ -88,8 +105,81 @@ final class VesselTests: XCTestCase {
     XCTAssertGreaterThan(feet, 5)
   }
 
+  /// The screw cap sits inside the body's outline, keeps the play from the neck's thread at
+  /// every point of every turn while it goes on, really hooks under the thread, and neither
+  /// part needs supports.
+  func testScrewCapFitsTheNeck() {
+    var screws = 0
+    for v in Self.designs + Self.screwExtras where v.screwLid {
+      screws += 1
+      let d = Double(v.diameter), h = Double(v.height)
+      var foot: Double?
+      if case .foot(let r) = v.stacking(diameter: d, height: h) { foot = r }
+      let (o, n) = v.screwBody(diameter: d, height: h, foot: foot)
+      var closest = Double.infinity
+      for turn in stride(from: 0.0, through: 4 * Double.pi, by: Double.pi / 5) {
+        let lift = ScrewSpec.pitch * turn / (2 * Double.pi)
+        for zi in 0...88 {
+          let z = n.z0 + (n.top - n.z0) * Double(zi) / 88
+          let zc = z - lift  // the height on the cap that is at z now
+          guard zc >= n.skirtBottom, zc <= n.top else { continue }
+          for ti in 0..<96 {
+            let th = 2 * Double.pi * Double(ti) / 96
+            closest = min(closest, n.capRadius(th - turn, zc) - n.neckRadius(th, z))
+          }
+        }
+      }
+      XCTAssertGreaterThanOrEqual(closest, ScrewSpec.play - 1e-9, v.fileBase)
+      var neckMax = 0.0, capMin = Double.infinity
+      for zi in 0...88 {
+        let z = n.z0 + (n.top - n.z0) * Double(zi) / 88
+        for ti in 0..<96 {
+          let th = 2 * Double.pi * Double(ti) / 96
+          neckMax = max(neckMax, n.neckRadius(th, z))
+          if z >= n.skirtBottom { capMin = min(capMin, n.capRadius(th, z)) }
+        }
+      }
+      XCTAssertGreaterThan(neckMax - capMin, ScrewSpec.depth - ScrewSpec.play - 0.05, "threads overlap: \(v.fileBase)")
+
+      let m = v.build()
+      // The same body with a flat rim: the neck and shoulder add no steeper face than it has.
+      let flat = buildShell(prof: o.prof, inner: o.inner, sides: o.sides, wall: v.steppedWall, style: v.style,
+                            R: d / 2, bottom: .solid, plate: VesselSpec.floor, pressFrom: o.pressFrom, firstRow: o.firstRow)
+      XCTAssertLessThanOrEqual(n.rc, inRadius(m.body.outerTop) + 1e-9, v.fileBase)
+      XCTAssertEqual(m.body.height, h, accuracy: 1e-9, v.fileBase)
+      XCTAssertGreaterThan(n.top - n.z0, ScrewSpec.neckHeight - 0.2, v.fileBase)
+      XCTAssertGreaterThan(n.rni, 8, v.fileBase)
+      XCTAssertLessThanOrEqual(m.body.overhang, max(45.5, flat.overhang + 1e-6), v.fileBase)
+      XCTAssertLessThanOrEqual(m.lid!.overhang, 45.5, v.fileBase)
+      XCTAssertEqual(m.lid!.height, VesselSpec.lidThickness + n.top - n.skirtBottom, accuracy: 1e-9, v.fileBase)
+      XCTAssertEqual(m.lid!.width, 2 * n.rc, accuracy: 0.01, v.fileBase)
+      XCTAssertEqual(inRadius(m.body.innerRings.last!), n.rni * cos(Double.pi / Double(ScrewSpec.segs)), accuracy: 1e-9)
+      XCTAssertGreaterThanOrEqual(v.height, v.screwMinHeight, v.fileBase)
+    }
+    XCTAssertGreaterThan(screws, 8)
+  }
+
+  func testScrewNamesAndLimits() {
+    XCTAssertEqual(Vessel(kind: .container, lid: true, screw: true).fileBase, "container-straight_D90_H100_poly3_w1.8_screwlid")
+    // Only containers screw: a bowl keeps the push-on lid, and no lid means no neck.
+    XCTAssertEqual(Vessel(kind: .bowl, lid: true, screw: true).fileBase, Vessel(kind: .bowl, lid: true).fileBase)
+    XCTAssertEqual(Vessel(kind: .container, screw: true).fileBase, Vessel(kind: .container).fileBase)
+    let short = Vessel(kind: .container, diameter: 60, height: 20, lid: true, screw: true)
+    XCTAssertGreaterThan(short.heightRange(for: .standard).lowerBound, 25)
+    XCTAssertGreaterThanOrEqual(short.clamped(to: .standard).height, short.screwMinHeight)
+    XCTAssertEqual(Vessel(kind: .container, diameter: 60, height: 20, lid: true).heightRange(for: .standard).lowerBound,
+                   VesselSpec.heightRange.lowerBound)
+    // The neck holds a little less than the open container.
+    let push = Vessel(kind: .container, diameter: 90, height: 100, lid: true, finish: .smooth).build().capacity
+    let screw = Vessel(kind: .container, diameter: 90, height: 100, lid: true, screw: true, finish: .smooth).build().capacity
+    XCTAssertLessThan(screw, push)
+    XCTAssertGreaterThan(screw, push * 0.85)
+    let lines = ContainerReport(vessel: Vessel(kind: .container, lid: true, screw: true), bed: .standard).lines(costText: nil)
+    XCTAssertEqual(lines.first { $0.id == "lid" }?.value, "screws on, prints upside down beside it")
+  }
+
   func testLidPlugFitsTheRim() {
-    for v in Self.designs where v.lid {
+    for v in Self.designs where v.lid && !v.screwLid {
       let m = v.build()
       let lid = m.lid!
       let rim = inRadius(m.body.innerRings.last!)
@@ -159,6 +249,8 @@ final class VesselTests: XCTestCase {
       for f in [Finish.lowPoly, .smooth, .fluted] {
         let m = Vessel(kind: s.kind, shape: s, lid: true, stackable: true, finish: f).build().plate
         XCTAssertLessThanOrEqual(Int(m.overhang.rounded()), 46, "\(s) \(f)")
+        let sc = Vessel(kind: s.kind, shape: s, lid: true, screw: true, stackable: true, finish: f).build().plate
+        XCTAssertLessThanOrEqual(Int(sc.overhang.rounded()), 46, "\(s) \(f) screw")
       }
     }
   }

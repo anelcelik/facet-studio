@@ -7,7 +7,7 @@ Facet Studio
 Lamp shades, bowls and boxes
 
 ## Promotional text (170)
-New: bowls, containers and boxes, with or without a lid, stackable if you like. Pick a shape and a style, see it on your printer's bed, and download the STL.
+New: bowls, containers and boxes, with a push-on or screw lid, stackable if you like. Pick a shape and a style, see it on your printer's bed, and download the STL.
 
 ## Description
 Facet Studio makes models for your 3D printer, right on your iPhone or iPad: lamp shades, bowls, containers and boxes. Change a few settings, watch the 3D preview update, and download a ready-to-slice STL file.
@@ -28,7 +28,7 @@ BOWLS AND CONTAINERS
 • Containers in four shapes: straight, tapered, barrel and pot
 • The same six styles as the lamp shade
 • Any size and height your printer allows, and the wall thickness you like
-• A lid that prints upside down next to it, with a plug that fits inside the rim
+• A lid that prints upside down next to it: push-on, with a plug that fits inside the rim, or a round screw cap on a threaded neck, like a jar
 • Stackable: a stepped foot fits into the rim of the one below (shapes that are narrower at the base already stack inside each other)
 • How much it holds, in millilitres
 
