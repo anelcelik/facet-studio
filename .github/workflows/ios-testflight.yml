@@ -1,0 +1,107 @@
+name: iOS → TestFlight
+
+# Builds the iPhone + iPad app (ios/) and uploads it to App Store
+# Connect, where it shows up in TestFlight and can be attached to a
+# version. Started by hand or by a v* tag:
+#   gh workflow run ios-testflight.yml
+# Signing: the App Store Connect API key in the repo secrets; Codemagic's
+# free CLI tools fetch (or make) the certificate and profile, so no Mac,
+# .p12 or Xcode UI is needed. Same setup as the Dots & Boxes and Playground repos.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  testflight:
+    runs-on: xcode-27   # GitHub's image with Xcode 27 (App Store uploads need the iOS 27 SDK from April 2027)
+    timeout-minutes: 45
+    env:
+      BUNDLE_ID: com.anelcelik.FacetStudio
+    defaults:
+      run:
+        working-directory: ios
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 27 or later
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -n1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      # The model geometry, the free-download rule and the store scenes:
+      # nothing goes to TestFlight that these stop.
+      - name: Core tests
+        run: swift test --package-path FacetCore
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Install Codemagic CLI tools
+        run: pip3 install --break-system-packages codemagic-cli-tools
+
+      - name: Fetch signing certificate & profile
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+        run: |
+          # --strict-match-identifier: the team also has xtool's XTL-
+          # development IDs, which a plain match could pick up too.
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --strict-match-identifier \
+            --create
+          keychain initialize
+          keychain add-certificates
+          xcode-project use-profiles
+
+      # The version is CFBundleShortVersionString in Info.plist. The build
+      # number is the run number, new for every run (App Store Connect
+      # refuses a second upload with the same one). Both go in as build
+      # settings: the Xcode project generates the app's final Info.plist
+      # (GENERATE_INFOPLIST_FILE), which takes them from MARKETING_VERSION
+      # and CURRENT_PROJECT_VERSION, not from the values in Info.plist.
+      - name: Build IPA
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist)
+          echo "Version $version, build ${{ github.run_number }}"
+          xcode-project build-ipa \
+            --project FacetStudio.xcodeproj \
+            --scheme FacetStudio \
+            --archive-xcargs "COMPILER_INDEX_STORE_ENABLE=NO MARKETING_VERSION=$version CURRENT_PROJECT_VERSION=${{ github.run_number }}"
+
+      # Stops here instead of at Apple's upload check.
+      - name: Check the version inside the app
+        run: |
+          unzip -o -q build/ios/ipa/*.ipa 'Payload/*.app/Info.plist' -d "$RUNNER_TEMP/ipa"
+          plist=$(ls "$RUNNER_TEMP"/ipa/Payload/*.app/Info.plist)
+          short=$(plutil -extract CFBundleShortVersionString raw "$plist")
+          build=$(plutil -extract CFBundleVersion raw "$plist")
+          echo "App says: version $short, build $build"
+          test "$build" = "${{ github.run_number }}"
+          test -n "$short"
+
+      - name: Upload to App Store Connect
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: app-store-connect publish --path build/ios/ipa/*.ipa
+
+      # Keeps the build inspectable when the upload is what failed.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipa
+          path: ios/build/ios/ipa/*.ipa
+          if-no-files-found: warn

@@ -1,0 +1,52 @@
+# Xcode project for the App Store build, generated on GitHub's Mac with XcodeGen
+# (`xcodegen generate` in this folder; see .github/workflows). Day-to-day building on Linux
+# stays with xtool (Package.swift + xtool.yml); both use the same sources, Info.plist,
+# icon, font and privacy manifest.
+name: FacetStudio
+options:
+  bundleIdPrefix: com.anelcelik
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  FacetCore:
+    path: FacetCore
+targets:
+  FacetStudio:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/FacetStudio
+      - path: Resources/Assets.xcassets
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: Resources/Fonts/Caveat-Bold.ttf
+        buildPhase: resources
+      - path: Resources/Fonts/Caveat-OFL.txt
+        buildPhase: resources
+    dependencies:
+      - package: FacetCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.anelcelik.FacetStudio
+        PRODUCT_NAME: FacetStudio
+        INFOPLIST_FILE: Info.plist
+        # Bundle id, executable and the rest come from the build settings, on top of
+        # Info.plist (as xtool does).
+        GENERATE_INFOPLIST_FILE: YES
+        # Xcode takes the version and build number from these, not from Info.plist:
+        # keep MARKETING_VERSION equal to CFBundleShortVersionString in Info.plist (xtool
+        # reads that one). The TestFlight workflow passes the run number as the build.
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        DEVELOPMENT_TEAM: 6N552YY277
+        CODE_SIGN_STYLE: Manual
+schemes:
+  FacetStudio:
+    build:
+      targets:
+        FacetStudio: all
+    archive:
+      config: Release

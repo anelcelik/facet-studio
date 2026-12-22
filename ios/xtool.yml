@@ -1,0 +1,8 @@
+version: 1
+bundleID: com.anelcelik.FacetStudio
+infoPath: Info.plist
+iconPath: Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+resources:
+  - Resources/PrivacyInfo.xcprivacy
+  - Resources/Fonts/Caveat-Bold.ttf
+  - Resources/Fonts/Caveat-OFL.txt

@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+.swiftpm/
+ios/xtool/
+ios/*.xcodeproj/
+tools/icon-preview-180.png
+__pycache__/
+ios/.bsp/
